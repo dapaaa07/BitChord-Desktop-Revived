@@ -1930,9 +1930,7 @@ export function App() {
                     <Show when={!showResultsList()}>
                       <Show when={frequentTracks().length > 0}>
                         {renderShelfRow({
-                          title: ytSignedIn()
-                            ? "Frequently played (Your Account)"
-                            : "Frequently played (Saved Locally)",
+                          title: "Frequently played",
                           items: frequentTracks(),
                         })}
                       </Show>
