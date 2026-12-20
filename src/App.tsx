@@ -2192,6 +2192,33 @@ export function App() {
                 const showResultsList = () =>
                   searchResults().length > 0 || activeCategoryTitle() !== null || searchLoading();
 
+                const isAllMixedMode = () =>
+                  searchFilter() === "all" && !activeCategoryTitle();
+
+                const partitionedResults = () => {
+                  const all = searchResults();
+                  const topResult = all[0] ?? null;
+                  const rest = topResult ? all.slice(1) : [];
+
+                  const artists = all.filter((i) => i.kind === "artist");
+                  const albums = all.filter((i) => i.kind === "album");
+                  const playlistsRes = all.filter((i) => i.kind === "playlist");
+                  const videos = all.filter((i) => i.kind === "video");
+                  const songs = rest.filter(
+                    (i) => i.kind === "song" || (!i.kind && Boolean(i.videoId))
+                  );
+                  const heroSongs = (songs.length > 0 ? songs : rest.filter((i) => Boolean(i.videoId))).slice(0, 4);
+
+                  return {
+                    topResult,
+                    heroSongs,
+                    artists: artists.filter((a) => a !== topResult),
+                    albums: albums.filter((a) => a !== topResult),
+                    playlistsRes: playlistsRes.filter((p) => p !== topResult),
+                    videos: videos.filter((v) => v !== topResult),
+                  };
+                };
+
                 return (
                   <div class="search-browse-page">
                     <form
@@ -2223,6 +2250,7 @@ export function App() {
                               setSearchQuery("");
                               setSearchResults([]);
                               setActiveCategoryTitle(null);
+                              setSearchFilter("all");
                             }}
                           >
                             Clear
@@ -2230,111 +2258,449 @@ export function App() {
                         </Show>
                       </div>
 
-                      <div class="search-filter-bar" role="tablist">
-                        {(
-                          [
-                            ["all", "All"],
-                            ["songs", "Songs"],
-                            ["videos", "Videos"],
-                            ["albums", "Albums"],
-                            ["artists", "Artists"],
-                            ["playlists", "Playlists"],
-                          ] as [SearchFilter, string][]
-                        ).map(([f, label]) => (
-                          <button
-                            type="button"
-                            classList={{ chip: true, active: searchFilter() === f }}
-                            onClick={() => {
-                              setSearchFilter(f);
-                              if (searchQuery().trim()) {
-                                void runSearch(f);
-                              }
-                            }}
-                          >
-                            {label}
-                          </button>
-                        ))}
-                      </div>
+                      <Show when={showResultsList() && !activeCategoryTitle()}>
+                        <div class="search-filter-bar" role="tablist">
+                          {(
+                            [
+                              ["all", "All"],
+                              ["songs", "Songs"],
+                              ["videos", "Videos"],
+                              ["albums", "Albums"],
+                              ["artists", "Artists"],
+                              ["playlists", "Playlists"],
+                            ] as [SearchFilter, string][]
+                          ).map(([f, label]) => (
+                            <button
+                              type="button"
+                              classList={{
+                                "filter-pill": true,
+                                active: searchFilter() === f,
+                              }}
+                              onClick={() => {
+                                setSearchFilter(f);
+                                if (searchQuery().trim()) {
+                                  void runSearch(f);
+                                }
+                              }}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                      </Show>
                     </form>
 
                     <Show when={showResultsList()}>
-                      <div class="shelf-header" style={{ "margin-bottom": "14px" }}>
-                        <h3>
-                          {activeCategoryTitle()
-                            ? activeCategoryTitle()!
-                            : searchQuery().trim()
-                              ? `Results for "${searchQuery().trim()}"`
-                              : "Search Results"}
-                        </h3>
-                        <button
-                          type="button"
-                          class="pill-btn"
-                          onClick={() => {
-                            setSearchResults([]);
-                            setActiveCategoryTitle(null);
-                            setSearchQuery("");
-                          }}
-                        >
-                          Browse Moods &amp; Genres
-                        </button>
-                      </div>
+                      <Show when={activeCategoryTitle()}>
+                        <div class="shelf-header" style={{ "margin-bottom": "14px" }}>
+                          <h3>{activeCategoryTitle()!}</h3>
+                          <button
+                            type="button"
+                            class="pill-btn"
+                            onClick={() => {
+                              setSearchResults([]);
+                              setActiveCategoryTitle(null);
+                              setSearchQuery("");
+                            }}
+                          >
+                            Browse Moods &amp; Genres
+                          </button>
+                        </div>
+                      </Show>
 
                       <Show when={searchLoading()}>
                         <div class="astra-card">
                           <div class="spinner" />
                           <p class="secondary" style={{ "text-align": "center", margin: 0 }}>
-                            Loading tracks...
+                            Searching...
                           </p>
                         </div>
                       </Show>
 
-                      <Show when={!searchLoading()}>
-                        <div class="track-list">
-                          <For each={searchResults()}>
-                            {(track) => (
-                              <div
-                                classList={{
-                                  "track-row": true,
-                                  active:
-                                    Boolean(track.videoId) &&
-                                    currentTrack()?.videoId === track.videoId,
-                                }}
-                                onClick={() => void openSearchItem(track)}
-                              >
-                                <TrackArt
-                                  class="row-thumb"
-                                  url={track.thumbnailUrl}
-                                  videoId={track.videoId}
-                                  title={track.title}
-                                  size={120}
-                                />
-                                <div class="row-text">
-                                  <div class="row-title">{track.title}</div>
-                                  <div class="row-sub">
-                                    {track.subtitle || track.artist}
+                      {/* Varied Editorial Layout for "All" Search Results */}
+                      <Show when={!searchLoading() && isAllMixedMode() && searchResults().length > 0}>
+                        {(() => {
+                          const p = partitionedResults();
+                          return (
+                            <div class="search-all-sections">
+                              {/* Hero 2-Column Row: Top Result Card + Top 4 Songs */}
+                              <div class="search-hero-grid">
+                                <Show when={p.topResult}>
+                                  <div class="search-col">
+                                    <h3 class="search-sec-title">Top result</h3>
+                                    <div
+                                      class="top-result-card"
+                                      onClick={() => void openSearchItem(p.topResult!)}
+                                    >
+                                      <div
+                                        classList={{
+                                          "top-result-art": true,
+                                          round: p.topResult!.kind === "artist",
+                                        }}
+                                      >
+                                        <TrackArt
+                                          url={p.topResult!.thumbnailUrl}
+                                          videoId={p.topResult!.videoId}
+                                          title={p.topResult!.title}
+                                          size={240}
+                                          loading="eager"
+                                        />
+                                      </div>
+                                      <div class="top-result-meta">
+                                        <div class="top-result-title">{p.topResult!.title}</div>
+                                        <div class="top-result-sub">
+                                          {p.topResult!.subtitle || p.topResult!.artist}
+                                        </div>
+                                      </div>
+                                      <div class="top-result-actions">
+                                        <Show when={Boolean(p.topResult!.videoId)}>
+                                          <button
+                                            type="button"
+                                            class="row-icon-btn"
+                                            title="Add to Queue"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              addToQueue(p.topResult!);
+                                            }}
+                                          >
+                                            <PlusIcon size={14} />
+                                          </button>
+                                        </Show>
+                                        <button
+                                          type="button"
+                                          class="top-result-play-orb"
+                                          title="Open / Play"
+                                        >
+                                          <PlayIcon size={18} />
+                                        </button>
+                                      </div>
+                                    </div>
                                   </div>
-                                </div>
-                                <Show when={track.kind}>
-                                  <span class="kind-pill">{track.kind}</span>
                                 </Show>
-                                <span class="row-duration">{track.duration ?? ""}</span>
-                                <Show when={Boolean(track.videoId)}>
-                                  <button
-                                    type="button"
-                                    class="row-icon-btn"
-                                    title="Add to Queue"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      addToQueue(track);
-                                    }}
-                                  >
-                                    <PlusIcon size={14} />
-                                  </button>
+
+                                <Show when={p.heroSongs.length > 0}>
+                                  <div class="search-col">
+                                    <h3 class="search-sec-title">Songs</h3>
+                                    <div class="track-list">
+                                      <For each={p.heroSongs}>
+                                        {(track) => (
+                                          <div
+                                            classList={{
+                                              "track-row": true,
+                                              active:
+                                                Boolean(track.videoId) &&
+                                                currentTrack()?.videoId === track.videoId,
+                                            }}
+                                            onClick={() => void openSearchItem(track)}
+                                          >
+                                            <TrackArt
+                                              class="row-thumb"
+                                              url={track.thumbnailUrl}
+                                              videoId={track.videoId}
+                                              title={track.title}
+                                              size={120}
+                                            />
+                                            <div class="row-text">
+                                              <div class="row-title">{track.title}</div>
+                                              <div class="row-sub">{track.artist}</div>
+                                            </div>
+                                            <span class="row-duration">{track.duration ?? ""}</span>
+                                            <button
+                                              type="button"
+                                              class="row-icon-btn"
+                                              title="Add to Queue"
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                addToQueue(track);
+                                              }}
+                                            >
+                                              <PlusIcon size={14} />
+                                            </button>
+                                          </div>
+                                        )}
+                                      </For>
+                                    </div>
+                                  </div>
                                 </Show>
                               </div>
-                            )}
-                          </For>
-                        </div>
+
+                              {/* Artists: Circular Portrait Grid */}
+                              <Show when={p.artists.length > 0}>
+                                <section class="shelf-section">
+                                  <div class="shelf-header">
+                                    <h3>Artists</h3>
+                                  </div>
+                                  <div class="artist-circle-grid">
+                                    <For each={p.artists.slice(0, 6)}>
+                                      {(art) => (
+                                        <div
+                                          class="artist-circle-card"
+                                          onClick={() => void openSearchItem(art)}
+                                        >
+                                          <div class="artist-circle-art">
+                                            <TrackArt
+                                              url={art.thumbnailUrl}
+                                              videoId={art.videoId}
+                                              title={art.title}
+                                              size={240}
+                                            />
+                                          </div>
+                                          <div class="artist-circle-name">{art.title}</div>
+                                          <div class="artist-circle-sub">Artist</div>
+                                        </div>
+                                      )}
+                                    </For>
+                                  </div>
+                                </section>
+                              </Show>
+
+                              {/* Albums: Square Album Shelf */}
+                              <Show when={p.albums.length > 0}>
+                                <section class="shelf-section">
+                                  <div class="shelf-header">
+                                    <h3>Albums</h3>
+                                  </div>
+                                  <div class="shelf-row">
+                                    <For each={p.albums}>
+                                      {(alb) => (
+                                        <div
+                                          class="track-card"
+                                          onClick={() => void openSearchItem(alb)}
+                                        >
+                                          <div class="track-card-art-wrap">
+                                            <TrackArt
+                                              url={alb.thumbnailUrl}
+                                              videoId={alb.videoId}
+                                              title={alb.title}
+                                              size={360}
+                                            />
+                                            <div class="card-play-overlay">
+                                              <PlayIcon size={16} />
+                                            </div>
+                                          </div>
+                                          <div class="track-card-title">{alb.title}</div>
+                                          <div class="track-card-sub">
+                                            {alb.subtitle || alb.artist}
+                                          </div>
+                                        </div>
+                                      )}
+                                    </For>
+                                  </div>
+                                </section>
+                              </Show>
+
+                              {/* Videos: 16:9 Widescreen Cards */}
+                              <Show when={p.videos.length > 0}>
+                                <section class="shelf-section">
+                                  <div class="shelf-header">
+                                    <h3>Videos</h3>
+                                  </div>
+                                  <div class="shelf-row">
+                                    <For each={p.videos}>
+                                      {(vid) => (
+                                        <div
+                                          class="track-card wide"
+                                          onClick={() => void openSearchItem(vid)}
+                                        >
+                                          <div class="track-card-art-wrap wide">
+                                            <TrackArt
+                                              url={vid.thumbnailUrl}
+                                              videoId={vid.videoId}
+                                              title={vid.title}
+                                              size={480}
+                                            />
+                                            <div class="card-play-overlay">
+                                              <PlayIcon size={16} />
+                                            </div>
+                                          </div>
+                                          <div class="track-card-title">{vid.title}</div>
+                                          <div class="track-card-sub">
+                                            {vid.artist}
+                                            {vid.duration ? ` · ${vid.duration}` : ""}
+                                          </div>
+                                        </div>
+                                      )}
+                                    </For>
+                                  </div>
+                                </section>
+                              </Show>
+
+                              {/* Playlists: Wide Horizontal Glass Banner Cards */}
+                              <Show when={p.playlistsRes.length > 0}>
+                                <section class="shelf-section">
+                                  <div class="shelf-header">
+                                    <h3>Playlists</h3>
+                                  </div>
+                                  <div class="playlist-banner-grid">
+                                    <For each={p.playlistsRes}>
+                                      {(pl) => (
+                                        <div
+                                          class="playlist-banner-card"
+                                          onClick={() => void openSearchItem(pl)}
+                                        >
+                                          <TrackArt
+                                            class="playlist-banner-art"
+                                            url={pl.thumbnailUrl}
+                                            videoId={pl.videoId}
+                                            title={pl.title}
+                                            size={180}
+                                          />
+                                          <div class="row-text">
+                                            <div class="row-title">{pl.title}</div>
+                                            <div class="row-sub">
+                                              {pl.subtitle || pl.artist}
+                                            </div>
+                                          </div>
+                                          <span class="kind-pill">Playlist</span>
+                                        </div>
+                                      )}
+                                    </For>
+                                  </div>
+                                </section>
+                              </Show>
+                            </div>
+                          );
+                        })()}
+                      </Show>
+
+                      {/* Focused Filter Mode (Songs / Videos / Albums / Artists / Playlists / Category) */}
+                      <Show when={!searchLoading() && (!isAllMixedMode() || searchResults().length === 0)}>
+                        <Show when={searchFilter() === "artists" && !activeCategoryTitle()}>
+                          <div class="artist-circle-grid">
+                            <For each={searchResults()}>
+                              {(art) => (
+                                <div
+                                  class="artist-circle-card"
+                                  onClick={() => void openSearchItem(art)}
+                                >
+                                  <div class="artist-circle-art">
+                                    <TrackArt
+                                      url={art.thumbnailUrl}
+                                      videoId={art.videoId}
+                                      title={art.title}
+                                      size={240}
+                                    />
+                                  </div>
+                                  <div class="artist-circle-name">{art.title}</div>
+                                  <div class="artist-circle-sub">
+                                    {art.subtitle || "Artist"}
+                                  </div>
+                                </div>
+                              )}
+                            </For>
+                          </div>
+                        </Show>
+
+                        <Show when={searchFilter() === "videos" && !activeCategoryTitle()}>
+                          <div class="videos-wrap-grid">
+                            <For each={searchResults()}>
+                              {(vid) => (
+                                <div
+                                  class="track-card wide-fluid"
+                                  onClick={() => void openSearchItem(vid)}
+                                >
+                                  <div class="track-card-art-wrap wide-fluid">
+                                    <TrackArt
+                                      url={vid.thumbnailUrl}
+                                      videoId={vid.videoId}
+                                      title={vid.title}
+                                      size={480}
+                                    />
+                                    <div class="card-play-overlay">
+                                      <PlayIcon size={16} />
+                                    </div>
+                                  </div>
+                                  <div class="track-card-title">{vid.title}</div>
+                                  <div class="track-card-sub">
+                                    {vid.artist}
+                                    {vid.duration ? ` · ${vid.duration}` : ""}
+                                  </div>
+                                </div>
+                              )}
+                            </For>
+                          </div>
+                        </Show>
+
+                        <Show when={(searchFilter() === "albums" || searchFilter() === "playlists") && !activeCategoryTitle()}>
+                          <div class="library-cards-grid">
+                            <For each={searchResults()}>
+                              {(item) => (
+                                <div
+                                  class="library-square-card"
+                                  onClick={() => void openSearchItem(item)}
+                                >
+                                  <div class="library-action-box has-art">
+                                    <TrackArt
+                                      url={item.thumbnailUrl}
+                                      videoId={item.videoId}
+                                      title={item.title}
+                                      size={360}
+                                    />
+                                  </div>
+                                  <div class="track-card-title">{item.title}</div>
+                                  <div class="track-card-sub">
+                                    {item.subtitle || item.artist}
+                                  </div>
+                                </div>
+                              )}
+                            </For>
+                          </div>
+                        </Show>
+
+                        <Show
+                          when={
+                            activeCategoryTitle() !== null ||
+                            searchFilter() === "songs" ||
+                            searchResults().length === 0
+                          }
+                        >
+                          <div class="track-list">
+                            <For each={searchResults()}>
+                              {(track) => (
+                                <div
+                                  classList={{
+                                    "track-row": true,
+                                    active:
+                                      Boolean(track.videoId) &&
+                                      currentTrack()?.videoId === track.videoId,
+                                  }}
+                                  onClick={() => void openSearchItem(track)}
+                                >
+                                  <TrackArt
+                                    class="row-thumb"
+                                    url={track.thumbnailUrl}
+                                    videoId={track.videoId}
+                                    title={track.title}
+                                    size={120}
+                                  />
+                                  <div class="row-text">
+                                    <div class="row-title">{track.title}</div>
+                                    <div class="row-sub">
+                                      {track.subtitle || track.artist}
+                                    </div>
+                                  </div>
+                                  <Show when={track.kind}>
+                                    <span class="kind-pill">{track.kind}</span>
+                                  </Show>
+                                  <span class="row-duration">{track.duration ?? ""}</span>
+                                  <Show when={Boolean(track.videoId)}>
+                                    <button
+                                      type="button"
+                                      class="row-icon-btn"
+                                      title="Add to Queue"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        addToQueue(track);
+                                      }}
+                                    >
+                                      <PlusIcon size={14} />
+                                    </button>
+                                  </Show>
+                                </div>
+                              )}
+                            </For>
+                          </div>
+                        </Show>
                       </Show>
                     </Show>
 

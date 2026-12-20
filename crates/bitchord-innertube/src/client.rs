@@ -429,7 +429,8 @@ impl InnerTubeClient {
             }
         }
 
-        tracks.truncate(30);
+        let limit = if filter == SearchFilter::All { 45 } else { 30 };
+        tracks.truncate(limit);
         Ok(tracks)
     }
 
