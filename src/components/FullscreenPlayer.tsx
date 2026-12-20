@@ -37,8 +37,8 @@ export function FullscreenPlayer(props: FullscreenPlayerProps) {
     artworkAmbientColors(`${props.track?.videoId ?? ""}:${props.track?.title ?? "BitChord"}`)
   );
 
-  const isPlaying = () => props.audioState.state === "Playing";
-  const isBuffering = () => props.audioState.state === "Buffering";
+  const isPlaying = () => props.audioState.isPlaying && !props.audioState.isPaused;
+  const isBuffering = () => props.audioState.isBuffering;
   const durationMs = () => props.audioState.durationMs ?? 0;
 
   const currentLyricCaption = createMemo(() => {
@@ -100,11 +100,11 @@ export function FullscreenPlayer(props: FullscreenPlayerProps) {
             <Show when={props.audioState.bitPerfectActive}>
               <span class="meta-badge accent">Bit-Perfect</span>
             </Show>
-            <Show when={props.audioState.codec}>
+            <Show when={props.audioState.sourceCodec}>
               <span class="meta-badge">
-                {props.audioState.codec} ·{" "}
-                {props.audioState.deviceSampleRate
-                  ? `${(props.audioState.deviceSampleRate / 1000).toFixed(1)} kHz`
+                {props.audioState.sourceCodec} ·{" "}
+                {props.audioState.outputSampleRateHz
+                  ? `${(props.audioState.outputSampleRateHz / 1000).toFixed(1)} kHz`
                   : "WASAPI"}
               </span>
             </Show>

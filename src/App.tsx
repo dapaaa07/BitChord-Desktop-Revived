@@ -34,7 +34,6 @@ import {
   type LyricsResult,
   type PlayerClientProfile,
   type SearchTrackResult,
-  type StreamCandidateInput,
   type TrackProbeResult,
   type YtResolvedPlayback,
   audioGetDsp,
@@ -108,18 +107,30 @@ const STARTER_PICKS: SearchTrackResult[] = [
 ];
 
 const INITIAL_AUDIO_STATE: AudioPipelineState = {
-  state: "Idle",
-  sourceLabel: null,
-  codec: null,
-  inputSampleRate: null,
-  deviceSampleRate: null,
-  channels: null,
+  isPlaying: false,
+  isPaused: false,
+  isBuffering: false,
+  title: null,
+  artist: null,
   positionMs: 0,
   durationMs: null,
-  outputMode: "shared",
+  sourceCodec: null,
+  sourceSampleRateHz: null,
+  sourceChannels: null,
+  sourceBitsPerSample: null,
+  sourceIsLossless: null,
+  outputSampleRateHz: null,
+  outputBitsPerSample: null,
+  outputIsFloat: null,
   deviceName: null,
-  volume: 1,
+  requestedMode: "shared",
+  effectiveMode: "shared",
+  bitPerfectRequested: false,
   bitPerfectActive: false,
+  dspBypass: false,
+  resampling: false,
+  loudnessGainDb: 0,
+  fallbackReason: null,
   lastError: null,
 };
 
@@ -198,13 +209,14 @@ export function App() {
   const [outputMode, setOutputMode] = createSignal<AudioOutputMode>("shared");
   const [dsp, setDsp] = createSignal<DspSettings>({
     volume: 1,
+    muted: false,
     bitPerfect: false,
     eqEnabled: false,
-    eqGainsDb: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    preampDb: 0,
+    bandGainsDb: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     spatialEnabled: false,
-    spatialWidth: 0.35,
-    loudnessEnabled: true,
-    loudnessTargetLufs: -14,
+    loudnessNormEnabled: true,
+    targetLufs: -14,
   });
 
   // Local Files & YouTube Session
@@ -217,9 +229,10 @@ export function App() {
     createSignal<PlayerClientProfile>("AUTO");
   const [usePoToken, setUsePoToken] = createSignal(false);
 
-  let prevPipelineState: AudioPipelineState["state"] = "Idle";
+  let prevWasPlaying = false;
   let manualStopLock = false;
   let advancingAuto = false;
+  let retriedWebRemixForVideoId: string | null = null;
 
   const navigate = (next: NavPage) => {
     if (next === page()) return;
@@ -356,28 +369,18 @@ export function App() {
         artist: resolved.player.author || track.artist,
       };
       setCurrentTrack(finalTrack);
+      retriedWebRemixForVideoId = null;
 
-      const streamHeaders = resolved.player.mediaHeaders ?? {};
-      const audioCandidates: StreamCandidateInput[] = resolved.player.audioFormats
-        .filter((f) => Boolean(f.directUrl))
-        .sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0))
-        .map((f) => ({
-          url: f.directUrl!,
-          headers: streamHeaders,
-        }));
-
-      const firstUrl = resolved.proxiedAudioUrl || resolved.directAudioStreamUrl;
-      if (firstUrl) {
+      if (resolved.proxiedAudioUrl) {
         const bestAudio = resolved.player.audioFormats[0];
         const durationHint = resolved.player.lengthSeconds
           ? Number(resolved.player.lengthSeconds) * 1000
           : parseDurationHintMs(track.duration);
         const state = await audioPlayUrl(
-          firstUrl,
-          streamHeaders,
-          `${finalTrack.title} - ${finalTrack.artist}`,
+          resolved.proxiedAudioUrl,
+          finalTrack.title,
+          finalTrack.artist,
           bestAudio?.loudnessDb ?? null,
-          audioCandidates,
           Number.isFinite(durationHint) ? durationHint : null
         );
         manualStopLock = false;
@@ -429,10 +432,10 @@ export function App() {
   };
 
   const togglePlayPause = async () => {
-    const st = audioState().state;
-    if (st === "Playing") {
+    const st = audioState();
+    if (st.isPlaying && !st.isPaused) {
       setAudioState(await audioPause());
-    } else if (st === "Paused") {
+    } else if (st.isPlaying && st.isPaused) {
       setAudioState(await audioResume());
     } else if (currentTrack()) {
       await playTrack(currentTrack()!, { skipPrevPush: true, keepQueue: true });
@@ -502,14 +505,15 @@ export function App() {
 
   onMount(async () => {
     try {
-      const [status, devList, dspCfg, ytSt] = await Promise.all([
+      const [status, initialAudio, devList, dspCfg, ytSt] = await Promise.all([
         getEngineStatus(),
+        audioGetState(),
         listAudioDevices(),
         audioGetDsp(),
         ytSessionStatus(),
       ]);
       setEngineStatus(status);
-      setAudioState(status.audio);
+      setAudioState(initialAudio);
       setDevices(devList);
       setDsp(dspCfg);
       setYtSignedIn(ytSt.signedIn);
@@ -523,13 +527,56 @@ export function App() {
     const timer = window.setInterval(async () => {
       try {
         const next = await audioGetState();
-        const wasPlaying = prevPipelineState === "Playing";
-        prevPipelineState = next.state;
+        const isActivelyPlaying = next.isPlaying && !next.isPaused;
+        const finishedCleanly =
+          prevWasPlaying && !next.isPlaying && !next.isPaused && !next.isBuffering;
+        prevWasPlaying = isActivelyPlaying;
         setAudioState(next);
 
+        if (next.lastError) {
+          setStatusError(next.lastError);
+          // Automatic fallback: if Auto resolved VISIONOS and stream URL got 403, retry once with WEB_REMIX + PoToken
+          const active = currentTrack();
+          const res = resolvedPlayback();
+          if (
+            clientProfile() === "AUTO" &&
+            res?.player.clientUsed === "VISIONOS" &&
+            active &&
+            retriedWebRemixForVideoId !== active.videoId &&
+            next.lastError.includes("403")
+          ) {
+            retriedWebRemixForVideoId = active.videoId;
+            try {
+              setResolvingTrack(true);
+              const fallbackRes = await ytResolveAndProxy(
+                active.videoId,
+                "WEB_REMIX",
+                true
+              );
+              setResolvedPlayback(fallbackRes);
+              if (fallbackRes.proxiedAudioUrl) {
+                setStatusError("");
+                const dur = fallbackRes.player.lengthSeconds
+                  ? Number(fallbackRes.player.lengthSeconds) * 1000
+                  : parseDurationHintMs(active.duration);
+                const retriedState = await audioPlayUrl(
+                  fallbackRes.proxiedAudioUrl,
+                  fallbackRes.player.title || active.title,
+                  fallbackRes.player.author || active.artist,
+                  fallbackRes.player.audioFormats[0]?.loudnessDb ?? null,
+                  Number.isFinite(dur) ? dur : null
+                );
+                setAudioState(retriedState);
+              }
+            } finally {
+              setResolvingTrack(false);
+            }
+          }
+        }
+
         if (
-          wasPlaying &&
-          next.state === "Stopped" &&
+          finishedCleanly &&
+          !next.lastError &&
           !manualStopLock &&
           !advancingAuto &&
           queue().length > 0
@@ -1078,7 +1125,11 @@ export function App() {
                       if (!localPath().trim()) return;
                       manualStopLock = true;
                       try {
-                        const st = await audioPlayFile(localPath().trim());
+                        const st = await audioPlayFile(
+                          localPath().trim(),
+                          localPath().split(/[\\/]/).pop() || "Local Track",
+                          "Local Audio File"
+                        );
                         manualStopLock = false;
                         setAudioState(st);
                         setCurrentTrack({
@@ -1106,7 +1157,7 @@ export function App() {
                   <div class="kv-row">
                     <span>Sample Rate / Channels</span>
                     <strong>
-                      {probeResult()!.sampleRate ?? "-"} Hz · {probeResult()!.channels ?? "-"} ch
+                      {probeResult()!.sampleRateHz ?? "-"} Hz · {probeResult()!.channels ?? "-"} ch
                     </strong>
                   </div>
                 </Show>
@@ -1119,7 +1170,7 @@ export function App() {
                 <div class="astra-card">
                   <h3>WASAPI Output Device</h3>
                   <p class="secondary">
-                    Active: {audioState().deviceName ?? "System Default"} ({audioState().outputMode})
+                    Active: {audioState().deviceName ?? "System Default"} ({audioState().effectiveMode})
                   </p>
                   <div class="chip-row" style={{ "margin-bottom": "12px" }}>
                     <button
@@ -1131,8 +1182,10 @@ export function App() {
                     </button>
                     <button
                       type="button"
-                      classList={{ chip: true, active: outputMode() === "exclusive" }}
-                      onClick={() => void applyOutputConfig("exclusive", selectedDevice())}
+                      classList={{ chip: true, active: outputMode() === "wasapi_exclusive" }}
+                      onClick={() =>
+                        void applyOutputConfig("wasapi_exclusive", selectedDevice())
+                      }
                     >
                       WASAPI Exclusive
                     </button>
@@ -1175,16 +1228,18 @@ export function App() {
                     <span>-14 LUFS Loudness Normalization</span>
                     <button
                       type="button"
-                      classList={{ chip: true, active: dsp().loudnessEnabled }}
+                      classList={{ chip: true, active: dsp().loudnessNormEnabled }}
                       onClick={() =>
-                        void applyDsp({ loudnessEnabled: !dsp().loudnessEnabled })
+                        void applyDsp({
+                          loudnessNormEnabled: !dsp().loudnessNormEnabled,
+                        })
                       }
                     >
-                      {dsp().loudnessEnabled ? "Active" : "Off"}
+                      {dsp().loudnessNormEnabled ? "Active" : "Off"}
                     </button>
                   </div>
                   <div class="kv-row">
-                    <span>Spatial Audio ({Math.round(dsp().spatialWidth * 100)}%)</span>
+                    <span>Spatial Audio</span>
                     <button
                       type="button"
                       classList={{ chip: true, active: dsp().spatialEnabled }}
@@ -1195,17 +1250,18 @@ export function App() {
                       {dsp().spatialEnabled ? "Wide" : "Off"}
                     </button>
                   </div>
-                  <div style={{ "margin-top": "10px" }}>
+                  <div class="kv-row">
+                    <span>Preamp ({dsp().preampDb.toFixed(1)} dB)</span>
                     <input
                       type="range"
-                      min={0}
-                      max={1}
-                      step={0.05}
-                      value={dsp().spatialWidth}
+                      min={-12}
+                      max={6}
+                      step={0.5}
+                      value={dsp().preampDb}
                       onInput={(e) =>
-                        void applyDsp({ spatialWidth: Number(e.currentTarget.value) })
+                        void applyDsp({ preampDb: Number(e.currentTarget.value) })
                       }
-                      style={{ width: "100%", "accent-color": "var(--nav-accent)" }}
+                      style={{ width: "140px", "accent-color": "var(--nav-accent)" }}
                     />
                   </div>
                 </div>
@@ -1228,7 +1284,7 @@ export function App() {
                           type="button"
                           class="chip"
                           onClick={() =>
-                            void applyDsp({ eqEnabled: true, eqGainsDb: [...gains] })
+                            void applyDsp({ eqEnabled: true, bandGainsDb: [...gains] })
                           }
                         >
                           {name}
@@ -1243,8 +1299,8 @@ export function App() {
                     {(freq, idx) => (
                       <div class="eq-band">
                         <span class="eq-gain">
-                          {dsp().eqGainsDb[idx()] >= 0 ? "+" : ""}
-                          {dsp().eqGainsDb[idx()].toFixed(1)}
+                          {dsp().bandGainsDb[idx()] >= 0 ? "+" : ""}
+                          {dsp().bandGainsDb[idx()].toFixed(1)}
                         </span>
                         <input
                           class="eq-slider-vertical"
@@ -1252,11 +1308,11 @@ export function App() {
                           min={-12}
                           max={12}
                           step={0.5}
-                          value={dsp().eqGainsDb[idx()]}
+                          value={dsp().bandGainsDb[idx()]}
                           onInput={(e) => {
-                            const gains = [...dsp().eqGainsDb];
+                            const gains = [...dsp().bandGainsDb];
                             gains[idx()] = Number(e.currentTarget.value);
-                            void applyDsp({ eqEnabled: true, eqGainsDb: gains });
+                            void applyDsp({ eqEnabled: true, bandGainsDb: gains });
                           }}
                         />
                         <span class="eq-freq">{freq}Hz</span>
@@ -1341,21 +1397,26 @@ export function App() {
                 <div class="astra-card">
                   <h3>Visual Astra &amp; Runtime</h3>
                   <div class="kv-row">
-                    <span>Engine</span>
-                    <strong>{engineStatus()?.runtime ?? "Rust + Tokio"}</strong>
+                    <span>Platform</span>
+                    <strong>{engineStatus()?.platform ?? "windows-x86_64"}</strong>
                   </div>
                   <div class="kv-row">
-                    <span>Frontend</span>
-                    <strong>{engineStatus()?.uiFramework ?? "SolidJS + Tauri v2"}</strong>
+                    <span>Stack</span>
+                    <strong>{engineStatus()?.uiStack ?? "Tauri v2 + SolidJS"}</strong>
                   </div>
                   <div class="kv-row">
                     <span>Local Stream Proxy</span>
-                    <strong>{engineStatus()?.proxyBaseUrl ?? "-"}</strong>
+                    <strong>{engineStatus()?.streamProxyUrl ?? "-"}</strong>
                   </div>
                   <div class="kv-row">
                     <span>Audio Pipeline</span>
                     <strong>
-                      {audioState().state} · {audioState().codec ?? "Idle"}
+                      {audioState().isPlaying
+                        ? audioState().isPaused
+                          ? "Paused"
+                          : "Playing"
+                        : "Idle"}{" "}
+                      · {audioState().sourceCodec ?? "None"}
                     </strong>
                   </div>
                   <Show when={resolvedPlayback()}>
@@ -1517,7 +1578,7 @@ export function App() {
                   onClick={() => void togglePlayPause()}
                   title="Play / Pause (Space)"
                 >
-                  {audioState().state === "Playing" ? (
+                  {audioState().isPlaying && !audioState().isPaused ? (
                     <PauseIcon size={15} />
                   ) : (
                     <PlayIcon size={15} />
@@ -1586,7 +1647,7 @@ export function App() {
               >
                 <ExpandIcon size={14} />
               </button>
-              <Show when={audioState().state === "Playing" || audioState().state === "Paused"}>
+              <Show when={audioState().isPlaying}>
                 <button
                   type="button"
                   class="pill-btn"

@@ -1,73 +1,71 @@
 import { invoke } from "@tauri-apps/api/core";
 
 export interface EngineStatus {
-  appName: string;
   version: string;
-  runtime: string;
-  uiFramework: string;
+  platform: string;
+  uiStack: string;
   videoBackend: string;
-  proxyBaseUrl: string;
-  botguardBridgeUrl: string;
-  activeStreams: number;
-  audio: AudioPipelineState;
+  streamProxyUrl: string;
 }
 
 export interface AudioDeviceInfo {
   id: string;
   name: string;
   isDefault: boolean;
-  supportsExclusive: boolean;
+  defaultSampleRateHz: number | null;
+  defaultChannels: number | null;
+  supportedModes: AudioOutputMode[];
 }
 
 export interface TrackProbeResult {
-  source: string;
   codec: string;
-  sampleRate: number | null;
+  sampleRateHz: number | null;
   channels: number | null;
   bitsPerSample: number | null;
-  durationMs: number | null;
+  durationSecs: number | null;
+  isLossless: boolean;
 }
 
-export type AudioOutputMode = "shared" | "exclusive";
-
-export type AudioPlaybackState =
-  | "Idle"
-  | "Buffering"
-  | "Playing"
-  | "Paused"
-  | "Stopped"
-  | "Error";
+export type AudioOutputMode = "shared" | "wasapi_exclusive" | "asio";
 
 export interface AudioPipelineState {
-  state: AudioPlaybackState;
-  sourceLabel: string | null;
-  codec: string | null;
-  inputSampleRate: number | null;
-  deviceSampleRate: number | null;
-  channels: number | null;
+  isPlaying: boolean;
+  isPaused: boolean;
+  isBuffering: boolean;
+  title: string | null;
+  artist: string | null;
   positionMs: number;
   durationMs: number | null;
-  outputMode: AudioOutputMode;
+  sourceCodec: string | null;
+  sourceSampleRateHz: number | null;
+  sourceChannels: number | null;
+  sourceBitsPerSample: number | null;
+  sourceIsLossless: boolean | null;
+  outputSampleRateHz: number | null;
+  outputBitsPerSample: number | null;
+  outputIsFloat: boolean | null;
   deviceName: string | null;
-  volume: number;
+  requestedMode: AudioOutputMode;
+  effectiveMode: AudioOutputMode;
+  bitPerfectRequested: boolean;
   bitPerfectActive: boolean;
+  dspBypass: boolean;
+  resampling: boolean;
+  loudnessGainDb: number;
+  fallbackReason: string | null;
   lastError: string | null;
 }
 
 export interface DspSettings {
   volume: number;
+  muted: boolean;
   bitPerfect: boolean;
   eqEnabled: boolean;
-  eqGainsDb: number[];
+  preampDb: number;
+  bandGainsDb: number[];
   spatialEnabled: boolean;
-  spatialWidth: number;
-  loudnessEnabled: boolean;
-  loudnessTargetLufs: number;
-}
-
-export interface StreamCandidateInput {
-  url: string;
-  headers: Record<string, string>;
+  loudnessNormEnabled: boolean;
+  targetLufs: number;
 }
 
 export interface SearchTrackResult {
@@ -137,9 +135,10 @@ export interface PlayerResolveResult {
 
 export interface PoTokenPair {
   visitorData: string;
-  playerPoToken: string;
-  streamPoToken: string;
-  mintedAtMs: number;
+  videoId: string;
+  playerRequestPoToken: string;
+  streamingDataPoToken: string;
+  mintDurationMs: number;
 }
 
 export interface YtResolvedPlayback {
@@ -147,11 +146,6 @@ export interface YtResolvedPlayback {
   poToken: PoTokenPair | null;
   proxiedAudioUrl: string | null;
   proxiedVideoUrl: string | null;
-  selectedAudioItag: number | null;
-  selectedVideoItag: number | null;
-  directAudioStreamUrl: string | null;
-  audioStarted: boolean;
-  audioStartError: string | null;
 }
 
 export interface YtSessionStatus {
@@ -164,45 +158,75 @@ export const listAudioDevices = () => invoke<AudioDeviceInfo[]>("list_audio_devi
 export const probeLocalAudio = (path: string) =>
   invoke<TrackProbeResult>("probe_local_audio", { path });
 
-export const audioPlayUrl = (
+export const audioGetState = () => invoke<AudioPipelineState>("audio_get_state");
+
+export async function audioPlayUrl(
   url: string,
-  headers: Record<string, string>,
-  label?: string,
+  title?: string | null,
+  artist?: string | null,
   loudnessDb?: number | null,
-  fallbackCandidates?: StreamCandidateInput[],
-  durationMsHint?: number | null
-) =>
-  invoke<AudioPipelineState>("audio_play_url", {
+  durationHintMs?: number | null
+): Promise<AudioPipelineState> {
+  await invoke<void>("audio_play_url", {
     url,
-    headers,
-    label: label ?? null,
+    title: title ?? null,
+    artist: artist ?? null,
     loudnessDb: loudnessDb ?? null,
-    fallbackCandidates: fallbackCandidates ?? [],
-    durationMsHint: durationMsHint ?? null,
+    durationHintMs: durationHintMs ?? null,
   });
+  return audioGetState();
+}
 
-export const audioPlayFile = (path: string) =>
-  invoke<AudioPipelineState>("audio_play_file", { path });
+export async function audioPlayFile(
+  path: string,
+  title?: string | null,
+  artist?: string | null
+): Promise<AudioPipelineState> {
+  await invoke<void>("audio_play_file", {
+    path,
+    title: title ?? null,
+    artist: artist ?? null,
+  });
+  return audioGetState();
+}
 
-export const audioPause = () => invoke<AudioPipelineState>("audio_pause");
-export const audioResume = () => invoke<AudioPipelineState>("audio_resume");
-export const audioStop = () => invoke<AudioPipelineState>("audio_stop");
-export const audioSeekMs = (positionMs: number) =>
-  invoke<AudioPipelineState>("audio_seek_ms", { positionMs });
+export async function audioPause(): Promise<AudioPipelineState> {
+  await invoke<void>("audio_pause");
+  return audioGetState();
+}
 
-export const audioSetOutputConfig = (
+export async function audioResume(): Promise<AudioPipelineState> {
+  await invoke<void>("audio_resume");
+  return audioGetState();
+}
+
+export async function audioStop(): Promise<AudioPipelineState> {
+  await invoke<void>("audio_stop");
+  return audioGetState();
+}
+
+export async function audioSeekMs(ms: number): Promise<AudioPipelineState> {
+  await invoke<void>("audio_seek_ms", { ms: Math.max(0, Math.round(ms)) });
+  return audioGetState();
+}
+
+export async function audioSetOutputConfig(
   mode: AudioOutputMode,
   deviceName?: string | null
-) =>
-  invoke<AudioPipelineState>("audio_set_output_config", {
-    mode,
+): Promise<AudioPipelineState> {
+  await invoke<void>("audio_set_output_config", {
     deviceName: deviceName ?? null,
+    mode,
   });
+  return audioGetState();
+}
 
 export const audioGetDsp = () => invoke<DspSettings>("audio_get_dsp");
-export const audioUpdateDsp = (settings: DspSettings) =>
-  invoke<DspSettings>("audio_update_dsp", { settings });
-export const audioGetState = () => invoke<AudioPipelineState>("audio_get_state");
+
+export async function audioUpdateDsp(settings: DspSettings): Promise<DspSettings> {
+  await invoke<void>("audio_update_dsp", { settings });
+  return audioGetDsp();
+}
 
 export const ytSessionStatus = () => invoke<YtSessionStatus>("yt_session_status");
 export const ytOpenSignin = () => invoke<void>("yt_open_signin");
