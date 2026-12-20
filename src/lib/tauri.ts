@@ -81,6 +81,18 @@ export interface HomeShelf {
   items: SearchTrackResult[];
 }
 
+export interface MoodGenreTile {
+  title: string;
+  colorHex: string;
+  browseId: string;
+  params: string | null;
+}
+
+export interface MoodGenreSection {
+  title: string;
+  items: MoodGenreTile[];
+}
+
 export interface LyricLine {
   timeMs: number;
   text: string;
@@ -241,6 +253,20 @@ export const ytGetHomeShelves = (browseId?: string) =>
 
 export const ytGetUpNext = (videoId: string) =>
   invoke<SearchTrackResult[]>("yt_get_up_next", { videoId });
+
+export const ytGetMoodsAndGenres = () =>
+  invoke<MoodGenreSection[]>("yt_get_moods_and_genres");
+
+export const ytBrowseCategoryTracks = (
+  browseId: string,
+  params?: string | null,
+  fallbackQuery?: string | null
+) =>
+  invoke<SearchTrackResult[]>("yt_browse_category_tracks", {
+    browseId,
+    params: params ?? null,
+    fallbackQuery: fallbackQuery ?? null,
+  });
 
 export const ytMintPoToken = (videoId: string) =>
   invoke<PoTokenPair>("yt_mint_potoken", { videoId });

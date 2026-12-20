@@ -44,6 +44,8 @@ import {
   type EngineStatus,
   type HomeShelf,
   type LyricsResult,
+  type MoodGenreSection,
+  type MoodGenreTile,
   type PlayerClientProfile,
   type SearchTrackResult,
   type TrackProbeResult,
@@ -63,8 +65,10 @@ import {
   lyricsGet,
   probeLocalAudio,
   setWindowTheme,
+  ytBrowseCategoryTracks,
   ytCompleteSignin,
   ytGetHomeShelves,
+  ytGetMoodsAndGenres,
   ytGetUpNext,
   ytOpenSignin,
   ytResolveAndProxy,
@@ -264,6 +268,10 @@ export function App() {
   const [homeLoading, setHomeLoading] = createSignal(false);
   const [exploreShelves, setExploreShelves] = createSignal<HomeShelf[]>([]);
   const [exploreLoading, setExploreLoading] = createSignal(false);
+  const [moodSections, setMoodSections] = createSignal<MoodGenreSection[]>([]);
+  const [moodsLoading, setMoodsLoading] = createSignal(false);
+  const [accountFrequentTracks, setAccountFrequentTracks] = createSignal<SearchTrackResult[]>([]);
+  const [activeCategoryTitle, setActiveCategoryTitle] = createSignal<string | null>(null);
   const [searchQuery, setSearchQuery] = createSignal("");
   const [searchResults, setSearchResults] = createSignal<SearchTrackResult[]>([]);
   const [searchLoading, setSearchLoading] = createSignal(false);
@@ -368,12 +376,55 @@ export function App() {
     }
   };
 
+  const loadSearchBrowse = async (signedInOverride?: boolean) => {
+    setMoodsLoading(true);
+    const isSigned = signedInOverride ?? ytSignedIn();
+    try {
+      const [sections, accountHist] = await Promise.all([
+        ytGetMoodsAndGenres(),
+        isSigned
+          ? ytGetHomeShelves("FEmusic_history").catch(() => [] as HomeShelf[])
+          : Promise.resolve([] as HomeShelf[]),
+      ]);
+      setMoodSections(sections);
+      if (isSigned) {
+        const flat = accountHist.flatMap((s) => s.items);
+        setAccountFrequentTracks(flat);
+      } else {
+        setAccountFrequentTracks([]);
+      }
+    } catch {
+      // Keep existing cached sections on transient network errors
+    } finally {
+      setMoodsLoading(false);
+    }
+  };
+
   const runSearch = async () => {
     const q = searchQuery().trim();
-    if (!q) return;
+    if (!q) {
+      setSearchResults([]);
+      setActiveCategoryTitle(null);
+      return;
+    }
+    setActiveCategoryTitle(null);
     setSearchLoading(true);
     try {
       const hits = await ytSearchSongs(q);
+      setSearchResults(hits);
+    } catch (e) {
+      setStatusError(String(e));
+    } finally {
+      setSearchLoading(false);
+    }
+  };
+
+  const openMoodGenreTile = async (tile: MoodGenreTile) => {
+    setSearchQuery("");
+    setActiveCategoryTitle(tile.title);
+    setSearchLoading(true);
+    try {
+      const hits = await ytBrowseCategoryTracks(tile.browseId, tile.params, tile.title);
       setSearchResults(hits);
     } catch (e) {
       setStatusError(String(e));
@@ -629,6 +680,7 @@ export function App() {
       setYtSignedIn(st.signedIn);
       setYtSigninAwaiting(false);
       void loadHome();
+      void loadSearchBrowse(st.signedIn);
     } catch (e) {
       setStatusError(String(e));
     }
@@ -638,6 +690,7 @@ export function App() {
     const st = await ytSignout();
     setYtSignedIn(st.signedIn);
     void loadHome();
+    void loadSearchBrowse(false);
   };
 
   const openPanelTab = (tab: SidePanelTab) => {
@@ -669,6 +722,7 @@ export function App() {
 
     void loadHome();
     void loadExplore();
+    void loadSearchBrowse(ytSignedIn());
 
     let lastStatFlushAt = Date.now();
     let pendingSecs = 0;
@@ -1685,66 +1739,255 @@ export function App() {
               </div>
             </Show>
 
-            {/* SEARCH VIEW */}
+            {/* SEARCH VIEW (BitChord Original Centered Pill + Adaptive Frequently Played + Moods & Genres) */}
             <Show when={page() === "search"}>
-              <form
-                class="search-bar-hero"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void runSearch();
-                }}
-              >
-                <div class="search-input-wrap">
-                  <SearchIcon size={17} />
-                  <input
-                    type="text"
-                    value={searchQuery()}
-                    onInput={(e) => setSearchQuery(e.currentTarget.value)}
-                    placeholder="Search YouTube Music songs, artists, or albums..."
-                  />
-                </div>
-                <button type="submit" class="pill-btn primary">
-                  {searchLoading() ? "Searching..." : "Search"}
-                </button>
-              </form>
+              {(() => {
+                const frequentTracks = () => {
+                  if (ytSignedIn()) {
+                    const acct = accountFrequentTracks();
+                    if (acct.length > 0) return acct.slice(0, 14);
+                    return homeShelves().flatMap((s) => s.items).slice(0, 14);
+                  }
+                  const songMap = Object.values(listenStats().songs);
+                  if (songMap.length > 0) {
+                    return [...songMap]
+                      .sort((a, b) => b.plays - a.plays || b.secs - a.secs)
+                      .slice(0, 14)
+                      .map((s) => ({
+                        videoId: s.videoId,
+                        title: s.title,
+                        artist: s.artist,
+                        duration: null,
+                        thumbnailUrl: s.thumbnailUrl,
+                      }));
+                  }
+                  return historyTracks().slice(0, 14);
+                };
 
-              <div class="track-list">
-                <For each={searchResults()}>
-                  {(track) => (
-                    <div
-                      classList={{
-                        "track-row": true,
-                        active: currentTrack()?.videoId === track.videoId,
+                const artworkPool = () => {
+                  const freq = frequentTracks();
+                  const fallback = homeShelves().flatMap((s) => s.items);
+                  const merged = [...freq, ...fallback];
+                  const seen = new Set<string>();
+                  return merged.filter((t) => {
+                    if (seen.has(t.videoId)) return false;
+                    seen.add(t.videoId);
+                    return true;
+                  });
+                };
+
+                const rankAndDecorateSections = () => {
+                  const freq = frequentTracks();
+                  const keywords = freq
+                    .map((t) => `${t.title} ${t.artist}`.toLowerCase())
+                    .join(" ");
+                  const pool = artworkPool();
+                  let artCursor = 0;
+
+                  return moodSections().map((sec) => {
+                    const scored = sec.items.map((tile, origIdx) => {
+                      const tokens = tile.title
+                        .toLowerCase()
+                        .split(/[^a-z0-9]+/)
+                        .filter((w) => w.length >= 3);
+                      let score = 0;
+                      for (const tk of tokens) {
+                        if (keywords.includes(tk)) score += 10;
+                      }
+                      const matchedTrack =
+                        freq.find((t) =>
+                          tokens.some(
+                            (tk) =>
+                              t.title.toLowerCase().includes(tk) ||
+                              t.artist.toLowerCase().includes(tk)
+                          )
+                        ) ??
+                        (pool.length > 0 ? pool[artCursor++ % pool.length] : undefined);
+                      return { tile, origIdx, score, matchedTrack };
+                    });
+                    scored.sort((a, b) => b.score - a.score || a.origIdx - b.origIdx);
+                    return {
+                      title: sec.title,
+                      items: scored,
+                    };
+                  });
+                };
+
+                const showResultsList = () =>
+                  searchResults().length > 0 || activeCategoryTitle() !== null || searchLoading();
+
+                return (
+                  <div class="search-browse-page">
+                    <form
+                      class="search-pill-form"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void runSearch();
                       }}
-                      onClick={() => void playTrack(track)}
                     >
-                      <TrackArt
-                        class="row-thumb"
-                        url={track.thumbnailUrl}
-                        videoId={track.videoId}
-                        title={track.title}
-                        size={120}
-                      />
-                      <div class="row-text">
-                        <div class="row-title">{track.title}</div>
-                        <div class="row-sub">{track.artist}</div>
+                      <div class="search-pill-box">
+                        <SearchIcon size={16} />
+                        <input
+                          type="text"
+                          value={searchQuery()}
+                          onInput={(e) => {
+                            const val = e.currentTarget.value;
+                            setSearchQuery(val);
+                            if (!val.trim() && !activeCategoryTitle()) {
+                              setSearchResults([]);
+                            }
+                          }}
+                          placeholder="Artists, Songs, Lyrics, and More"
+                        />
+                        <Show when={searchQuery().trim() || showResultsList()}>
+                          <button
+                            type="button"
+                            class="search-clear-btn"
+                            onClick={() => {
+                              setSearchQuery("");
+                              setSearchResults([]);
+                              setActiveCategoryTitle(null);
+                            }}
+                          >
+                            Clear
+                          </button>
+                        </Show>
                       </div>
-                      <span class="row-duration">{track.duration ?? ""}</span>
-                      <button
-                        type="button"
-                        class="row-icon-btn"
-                        title="Add to Queue"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          addToQueue(track);
-                        }}
-                      >
-                        <PlusIcon size={14} />
-                      </button>
-                    </div>
-                  )}
-                </For>
-              </div>
+                    </form>
+
+                    <Show when={showResultsList()}>
+                      <div class="shelf-header" style={{ "margin-bottom": "14px" }}>
+                        <h3>
+                          {activeCategoryTitle()
+                            ? activeCategoryTitle()!
+                            : searchQuery().trim()
+                              ? `Results for "${searchQuery().trim()}"`
+                              : "Search Results"}
+                        </h3>
+                        <button
+                          type="button"
+                          class="pill-btn"
+                          onClick={() => {
+                            setSearchResults([]);
+                            setActiveCategoryTitle(null);
+                            setSearchQuery("");
+                          }}
+                        >
+                          Browse Moods &amp; Genres
+                        </button>
+                      </div>
+
+                      <Show when={searchLoading()}>
+                        <div class="astra-card">
+                          <div class="spinner" />
+                          <p class="secondary" style={{ "text-align": "center", margin: 0 }}>
+                            Loading tracks...
+                          </p>
+                        </div>
+                      </Show>
+
+                      <Show when={!searchLoading()}>
+                        <div class="track-list">
+                          <For each={searchResults()}>
+                            {(track) => (
+                              <div
+                                classList={{
+                                  "track-row": true,
+                                  active: currentTrack()?.videoId === track.videoId,
+                                }}
+                                onClick={() => void playTrack(track)}
+                              >
+                                <TrackArt
+                                  class="row-thumb"
+                                  url={track.thumbnailUrl}
+                                  videoId={track.videoId}
+                                  title={track.title}
+                                  size={120}
+                                />
+                                <div class="row-text">
+                                  <div class="row-title">{track.title}</div>
+                                  <div class="row-sub">{track.artist}</div>
+                                </div>
+                                <span class="row-duration">{track.duration ?? ""}</span>
+                                <button
+                                  type="button"
+                                  class="row-icon-btn"
+                                  title="Add to Queue"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    addToQueue(track);
+                                  }}
+                                >
+                                  <PlusIcon size={14} />
+                                </button>
+                              </div>
+                            )}
+                          </For>
+                        </div>
+                      </Show>
+                    </Show>
+
+                    <Show when={!showResultsList()}>
+                      <Show when={frequentTracks().length > 0}>
+                        {renderShelfRow({
+                          title: ytSignedIn()
+                            ? "Frequently played (Your Account)"
+                            : "Frequently played (Saved Locally)",
+                          items: frequentTracks(),
+                        })}
+                      </Show>
+
+                      <Show when={moodsLoading() && moodSections().length === 0}>
+                        <div class="astra-card">
+                          <div class="spinner" />
+                          <p class="secondary" style={{ "text-align": "center", margin: 0 }}>
+                            Loading Moods &amp; Genres...
+                          </p>
+                        </div>
+                      </Show>
+
+                      <For each={rankAndDecorateSections()}>
+                        {(sec) => (
+                          <section class="shelf-section">
+                            <div class="shelf-header">
+                              <h3>{sec.title}</h3>
+                            </div>
+                            <div class="moods-grid">
+                              <For each={sec.items}>
+                                {(entry) => (
+                                  <button
+                                    type="button"
+                                    class="mood-tile"
+                                    onClick={() => void openMoodGenreTile(entry.tile)}
+                                  >
+                                    <Show when={entry.matchedTrack}>
+                                      <div class="mood-tile-art">
+                                        <TrackArt
+                                          url={entry.matchedTrack!.thumbnailUrl}
+                                          videoId={entry.matchedTrack!.videoId}
+                                          title={entry.tile.title}
+                                          size={360}
+                                        />
+                                      </div>
+                                    </Show>
+                                    <div
+                                      class="mood-tile-tint"
+                                      style={{
+                                        background: `linear-gradient(135deg, ${entry.tile.colorHex}cc 0%, ${entry.tile.colorHex}70 55%, rgba(12, 12, 16, 0.86) 100%)`,
+                                      }}
+                                    />
+                                    <span class="mood-tile-label">{entry.tile.title}</span>
+                                  </button>
+                                )}
+                              </For>
+                            </div>
+                          </section>
+                        )}
+                      </For>
+                    </Show>
+                  </div>
+                );
+              })()}
             </Show>
 
             {/* HISTORY VIEW */}

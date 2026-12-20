@@ -113,6 +113,22 @@ pub struct HomeShelf {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct MoodGenreTile {
+    pub title: String,
+    pub color_hex: String,
+    pub browse_id: String,
+    pub params: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MoodGenreSection {
+    pub title: String,
+    pub items: Vec<MoodGenreTile>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct StreamFormatInfo {
     pub itag: u64,
     pub mime_type: String,
@@ -426,6 +442,90 @@ impl InnerTubeClient {
         collect_playlist_panel_items(&val, &mut tracks);
         tracks.truncate(30);
         Ok(tracks)
+    }
+
+    /// Fetches official YouTube Music "Moods & moments" and "Genres" sections (`FEmusic_moods_and_genres`).
+    pub async fn fetch_moods_and_genres(
+        &self,
+        visitor_data: Option<&str>,
+        cookie: Option<&str>,
+    ) -> Result<Vec<MoodGenreSection>, InnerTubeError> {
+        let payload = json!({
+            "context": Self::build_web_remix_context(visitor_data),
+            "browseId": "FEmusic_moods_and_genres"
+        });
+        let headers = Self::build_web_remix_headers(visitor_data, cookie);
+
+        let resp = self
+            .http
+            .post(format!("{MUSIC_BASE}/browse?prettyPrint=false"))
+            .headers(headers)
+            .json(&payload)
+            .send()
+            .await?;
+
+        let status = resp.status();
+        let text = resp.text().await?;
+        if !status.is_success() {
+            return Err(InnerTubeError::Status {
+                status: status.as_u16(),
+                body: text,
+            });
+        }
+
+        let val: Value = serde_json::from_str(&text)?;
+        let mut sections = Vec::new();
+        collect_mood_genre_sections(&val, &mut sections);
+        Ok(sections)
+    }
+
+    /// Fetches playable tracks from a YouTube Music mood/genre category (`browseId` + `params`),
+    /// falling back to `search_songs` by category title if only playlists are returned.
+    pub async fn browse_category_tracks(
+        &self,
+        browse_id: &str,
+        params: Option<&str>,
+        fallback_query: Option<&str>,
+        visitor_data: Option<&str>,
+        cookie: Option<&str>,
+    ) -> Result<Vec<SearchTrackResult>, InnerTubeError> {
+        let mut payload = json!({
+            "context": Self::build_web_remix_context(visitor_data),
+            "browseId": browse_id
+        });
+        if let Some(p) = params {
+            payload["params"] = Value::String(p.to_string());
+        }
+        let headers = Self::build_web_remix_headers(visitor_data, cookie);
+
+        let resp = self
+            .http
+            .post(format!("{MUSIC_BASE}/browse?prettyPrint=false"))
+            .headers(headers)
+            .json(&payload)
+            .send()
+            .await?;
+
+        let status = resp.status();
+        let text = resp.text().await?;
+        if status.is_success() {
+            let val: Value = serde_json::from_str(&text)?;
+            let mut shelves = Vec::new();
+            collect_shelves(&val, &mut shelves);
+            let mut tracks: Vec<SearchTrackResult> = shelves
+                .into_iter()
+                .flat_map(|s| s.items.into_iter())
+                .collect();
+            if !tracks.is_empty() {
+                tracks.truncate(24);
+                return Ok(tracks);
+            }
+        }
+
+        if let Some(q) = fallback_query {
+            return self.search_songs(q, visitor_data, cookie).await;
+        }
+        Ok(Vec::new())
     }
 
     /// Calls `/youtubei/v1/player` for a specific `PlayerClientProfile`, automatically
@@ -1115,6 +1215,81 @@ fn extract_last_thumbnail_url(thumbnails: Option<&Value>) -> Option<String> {
     }
 }
 
+fn collect_mood_genre_sections(val: &Value, out: &mut Vec<MoodGenreSection>) {
+    match val {
+        Value::Object(map) => {
+            if let Some(grid) = map.get("gridRenderer") {
+                if let Some(sec) = parse_mood_genre_grid(grid) {
+                    if !sec.items.is_empty() {
+                        out.push(sec);
+                    }
+                }
+            }
+            for v in map.values() {
+                collect_mood_genre_sections(v, out);
+            }
+        }
+        Value::Array(arr) => {
+            for v in arr {
+                collect_mood_genre_sections(v, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn parse_mood_genre_grid(grid: &Value) -> Option<MoodGenreSection> {
+    let title = grid
+        .pointer("/header/gridHeaderRenderer/title/runs/0/text")
+        .and_then(|v| v.as_str())
+        .unwrap_or("Moods & genres")
+        .to_string();
+
+    let items_arr = grid.get("items")?.as_array()?;
+    let mut items = Vec::new();
+    for entry in items_arr {
+        if let Some(btn) = entry.get("musicNavigationButtonRenderer") {
+            if let Some(tile) = parse_mood_nav_button(btn) {
+                items.push(tile);
+            }
+        }
+    }
+    Some(MoodGenreSection { title, items })
+}
+
+fn parse_mood_nav_button(btn: &Value) -> Option<MoodGenreTile> {
+    let title = btn
+        .pointer("/buttonText/runs/0/text")
+        .and_then(|v| v.as_str())?
+        .trim()
+        .to_string();
+
+    let browse_id = btn
+        .pointer("/clickCommand/browseEndpoint/browseId")
+        .and_then(|v| v.as_str())
+        .unwrap_or("FEmusic_moods_and_genres_category")
+        .to_string();
+
+    let params = btn
+        .pointer("/clickCommand/browseEndpoint/params")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+
+    let color_int = btn
+        .pointer("/solid/leftStripeColor")
+        .and_then(|v| v.as_i64().or_else(|| v.as_u64().map(|u| u as i64)))
+        .unwrap_or(0xFF4F5D75);
+    let rgb = (color_int as u32) & 0x00FF_FFFF;
+    let color_hex = format!("#{rgb:06x}");
+
+    Some(MoodGenreTile {
+        title,
+        color_hex,
+        browse_id,
+        params,
+    })
+}
+
 fn collect_playlist_panel_items(val: &Value, out: &mut Vec<SearchTrackResult>) {
     match val {
         Value::Object(map) => {
@@ -1243,6 +1418,34 @@ mod tests {
         assert_eq!(queue.len(), 1);
         assert_eq!(queue[0].title, "Next Track");
         assert_eq!(queue[0].duration.as_deref(), Some("3:45"));
+
+        let moods_sample = json!({
+            "gridRenderer": {
+                "header": {
+                    "gridHeaderRenderer": {
+                        "title": { "runs": [{ "text": "Moods & moments" }] }
+                    }
+                },
+                "items": [{
+                    "musicNavigationButtonRenderer": {
+                        "buttonText": { "runs": [{ "text": "Chill" }] },
+                        "solid": { "leftStripeColor": 4283400081_u64 },
+                        "clickCommand": {
+                            "browseEndpoint": {
+                                "browseId": "FEmusic_moods_and_genres_category",
+                                "params": "ggMPOg1uX1JOQWZFeDByc2Jm"
+                            }
+                        }
+                    }
+                }]
+            }
+        });
+        let mut mood_sections = Vec::new();
+        collect_mood_genre_sections(&moods_sample, &mut mood_sections);
+        assert_eq!(mood_sections.len(), 1);
+        assert_eq!(mood_sections[0].title, "Moods & moments");
+        assert_eq!(mood_sections[0].items[0].title, "Chill");
+        assert!(mood_sections[0].items[0].color_hex.starts_with('#'));
     }
 
     #[tokio::test]

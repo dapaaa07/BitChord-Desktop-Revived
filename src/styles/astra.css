@@ -666,6 +666,124 @@ input[type="search"] {
   filter: brightness(0.95);
 }
 
+/* BitChord Original Search & Moods/Genres Browse Grid */
+.search-browse-page {
+  display: flex;
+  flex-direction: column;
+}
+
+.search-pill-form {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 24px;
+}
+
+.search-pill-box {
+  width: min(540px, 100%);
+  height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: var(--search-surface);
+  border: 1px solid var(--card-edge);
+  color: var(--secondary);
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.search-pill-box:focus-within {
+  border-color: var(--liquid-border);
+  color: var(--fg);
+}
+
+.search-pill-box input {
+  flex: 1;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--fg);
+  font-size: 14px;
+}
+
+.search-clear-btn {
+  padding: 4px 10px;
+  border: none;
+  border-radius: 999px;
+  background: var(--card-inset);
+  color: var(--secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.search-clear-btn:hover {
+  color: var(--fg);
+  background: var(--row-hover);
+}
+
+.moods-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 14px;
+}
+
+.mood-tile {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: var(--surface-raised);
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease;
+}
+
+.mood-tile:hover {
+  transform: translateY(-2px) scale(1.015);
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.35);
+}
+
+.mood-tile-art {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  opacity: 0.56;
+  filter: saturate(1.25);
+}
+
+.mood-tile-art img,
+.mood-tile-art .track-art-fallback {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  font-size: 28px;
+}
+
+.mood-tile-tint {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+.mood-tile-label {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 10px;
+  z-index: 2;
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .sidebar-engine-row {
   display: flex;
   flex-direction: column;

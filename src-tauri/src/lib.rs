@@ -7,7 +7,8 @@ use bitchord_core::{
 };
 use bitchord_innertube::{
     client::extract_sapisid, fetch_lrclib_lyrics, BotGuardBridge, HomeShelf, InnerTubeClient,
-    LyricsResult, PlayerClientProfile, PlayerResolveResult, PoTokenPair, SearchTrackResult,
+    LyricsResult, MoodGenreSection, PlayerClientProfile, PlayerResolveResult, PoTokenPair,
+    SearchTrackResult,
 };
 use serde::Serialize;
 use std::{path::PathBuf, sync::Arc, time::Duration};
@@ -389,6 +390,41 @@ async fn yt_get_up_next(
 }
 
 #[tauri::command]
+async fn yt_get_moods_and_genres(
+    state: State<'_, AppState>,
+) -> Result<Vec<MoodGenreSection>, String> {
+    let vd = ensure_visitor_data(&state, false).await.ok();
+    let cookie = state.youtube_cookie.read().await.clone();
+    state
+        .innertube
+        .fetch_moods_and_genres(vd.as_deref(), cookie.as_deref())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn yt_browse_category_tracks(
+    state: State<'_, AppState>,
+    browse_id: String,
+    params: Option<String>,
+    fallback_query: Option<String>,
+) -> Result<Vec<SearchTrackResult>, String> {
+    let vd = ensure_visitor_data(&state, false).await.ok();
+    let cookie = state.youtube_cookie.read().await.clone();
+    state
+        .innertube
+        .browse_category_tracks(
+            &browse_id,
+            params.as_deref(),
+            fallback_query.as_deref(),
+            vd.as_deref(),
+            cookie.as_deref(),
+        )
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn lyrics_get(
     state: State<'_, AppState>,
     title: String,
@@ -665,6 +701,8 @@ pub fn run() {
             yt_search_songs,
             yt_get_home_shelves,
             yt_get_up_next,
+            yt_get_moods_and_genres,
+            yt_browse_category_tracks,
             yt_mint_potoken,
             yt_resolve_and_proxy,
             lyrics_get,
