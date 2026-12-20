@@ -296,7 +296,7 @@ async fn yt_open_signin(app: AppHandle) -> Result<(), String> {
         .map_err(|e| format!("invalid YouTube sign-in URL: {e}"))?;
 
     WebviewWindowBuilder::new(&app, "yt-signin", WebviewUrl::External(url))
-        .title("Sign in to YouTube Music — BitChord")
+        .title("Sign in to YouTube Music — FungChord")
         .inner_size(520.0, 720.0)
         .center()
         .build()
@@ -776,5 +776,5 @@ pub fn run() {
             set_window_theme,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running BitChord Desktop");
+        .expect("error while running FungChord Desktop");
 }

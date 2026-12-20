@@ -35,7 +35,7 @@ interface FullscreenPlayerProps {
 export function FullscreenPlayer(props: FullscreenPlayerProps) {
   const artwork = createMemo(() => highResArtwork(props.track?.thumbnailUrl, 720));
   const palette = createMemo(() =>
-    artworkAmbientColors(`${props.track?.videoId ?? ""}:${props.track?.title ?? "BitChord"}`)
+    artworkAmbientColors(`${props.track?.videoId ?? ""}:${props.track?.title ?? "FungChord"}`)
   );
 
   const isPlaying = () => props.audioState.isPlaying && !props.audioState.isPaused;

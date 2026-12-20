@@ -25,6 +25,30 @@ export const BitChordLogoIcon: Component<IconProps> = (p) => (
   </svg>
 );
 
+export const FungChordLogoIcon: Component<IconProps> = (p) => (
+  <svg width={p.size ?? 26} height={p.size ?? 26} viewBox="0 0 28 28" fill="none" class={p.class}>
+    <rect x="0.5" y="0.5" width="27" height="27" rx="7" fill="#FACC15" />
+    <path
+      d="M5.2 8.8C10.8 12.1 17.2 12.1 22.8 8.8"
+      stroke="#09090B"
+      stroke-width="2.5"
+      stroke-linecap="round"
+    />
+    <path
+      d="M6.7 14.3C11.3 17.0 16.7 17.0 21.3 14.3"
+      stroke="#09090B"
+      stroke-width="2.4"
+      stroke-linecap="round"
+    />
+    <path
+      d="M8.5 19.7C11.9 21.7 16.1 21.7 19.5 19.7"
+      stroke="#09090B"
+      stroke-width="2.3"
+      stroke-linecap="round"
+    />
+  </svg>
+);
+
 export const HomeIcon: Component<IconProps> = (p) => (
   <svg width={p.size ?? 17} height={p.size ?? 17} viewBox="0 0 24 24" fill="currentColor" class={p.class}>
     <path d="M11.37 2.27a1 1 0 0 1 1.26 0l8 6.5A1 1 0 0 1 21 9.55V20a1.5 1.5 0 0 1-1.5 1.5h-4.75a.75.75 0 0 1-.75-.75V15a1 1 0 0 0-1-1h-2a1 1 0 0 0-1 1v5.75a.75.75 0 0 1-.75.75H4.5A1.5 1.5 0 0 1 3 20V9.55a1 1 0 0 1 .37-.78l8-6.5Z" />
@@ -270,5 +294,89 @@ export const UserIcon: Component<IconProps> = (p) => (
   <svg width={p.size ?? 16} height={p.size ?? 16} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class={p.class}>
     <circle cx="12" cy="8.5" r="3.5" />
     <path d="M5 19.5c1.5-3.4 4.2-5 7-5s5.5 1.6 7 5" />
+  </svg>
+);
+
+export const UsersGroupIcon: Component<IconProps> = (p) => (
+  <svg width={p.size ?? 17} height={p.size ?? 17} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class={p.class}>
+    <circle cx="9" cy="8" r="3" />
+    <path d="M3.5 19c1-3 3.2-4.5 5.5-4.5s4.5 1.5 5.5 4.5" />
+    <circle cx="16.5" cy="9.5" r="2.2" />
+    <path d="M16.5 14.5c2 0 3.7 1.2 4.5 3.5" />
+  </svg>
+);
+
+export const SmartphoneIcon: Component<IconProps> = (p) => (
+  <svg width={p.size ?? 17} height={p.size ?? 17} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class={p.class}>
+    <rect x="6" y="2.5" width="12" height="19" rx="2.5" />
+    <line x1="10.5" y1="18.5" x2="13.5" y2="18.5" />
+  </svg>
+);
+
+export const PuzzleIcon: Component<IconProps> = (p) => (
+  <svg width={p.size ?? 17} height={p.size ?? 17} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class={p.class}>
+    <path d="M19 10h-1.2a2.2 2.2 0 0 1 0-4.4H19a1 1 0 0 0 1-1V4a1 1 0 0 0-1-1h-3.6a2.2 2.2 0 0 0-4.4 0H7a1 1 0 0 0-1 1v3.6a2.2 2.2 0 0 0 0 4.4V16a1 1 0 0 0 1 1h3.6a2.2 2.2 0 0 1 4.4 0H19a1 1 0 0 0 1-1v-5a1 1 0 0 0-1-1Z" />
+  </svg>
+);
+
+export const WifiWaveIcon: Component<IconProps> = (p) => (
+  <svg width={p.size ?? 17} height={p.size ?? 17} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" class={p.class}>
+    <circle cx="12" cy="18.5" r="1.3" fill="currentColor" stroke="none" />
+    <path d="M8.5 15a5 5 0 0 1 7 0" />
+    <path d="M5.2 11.5a9.6 9.6 0 0 1 13.6 0" />
+    <path d="M2.2 8a14 14 0 0 1 19.6 0" />
+  </svg>
+);
+
+export const SpeakerIcon: Component<IconProps> = (p) => (
+  <svg width={p.size ?? 17} height={p.size ?? 17} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class={p.class}>
+    <rect x="5" y="3" width="14" height="18" rx="2.5" />
+    <circle cx="12" cy="14" r="3.5" />
+    <circle cx="12" cy="7" r="1" fill="currentColor" stroke="none" />
+  </svg>
+);
+
+export const PlayCircleIcon: Component<IconProps> = (p) => (
+  <svg width={p.size ?? 17} height={p.size ?? 17} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class={p.class}>
+    <circle cx="12" cy="12" r="9" />
+    <polygon points="10 8.5 16 12 10 15.5 10 8.5" fill="currentColor" stroke="none" />
+  </svg>
+);
+
+export const PaletteBrushIcon: Component<IconProps> = (p) => (
+  <svg width={p.size ?? 17} height={p.size ?? 17} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class={p.class}>
+    <path d="m18.5 3.5-8.2 8.2a3 3 0 0 0-.8 1.5l-.4 1.9 1.9-.4a3 3 0 0 0 1.5-.8l8.2-8.2a1.5 1.5 0 0 0-2.2-2.2Z" />
+    <path d="M8.5 15.5c-2 .5-3.5 2-4 4 2.2 0 4.3-.8 5.2-2.6" />
+  </svg>
+);
+
+export const GaugeIcon: Component<IconProps> = (p) => (
+  <svg width={p.size ?? 17} height={p.size ?? 17} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" class={p.class}>
+    <path d="M12 14l3.8-3.8" />
+    <path d="M4.6 17a8.5 8.5 0 1 1 14.8 0" />
+  </svg>
+);
+
+export const DatabaseIcon: Component<IconProps> = (p) => (
+  <svg width={p.size ?? 17} height={p.size ?? 17} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class={p.class}>
+    <rect x="4" y="5" width="16" height="14" rx="2.5" />
+    <line x1="4" y1="11" x2="20" y2="11" />
+    <circle cx="8" cy="15" r="1" fill="currentColor" stroke="none" />
+  </svg>
+);
+
+export const GlobeIcon: Component<IconProps> = (p) => (
+  <svg width={p.size ?? 17} height={p.size ?? 17} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" class={p.class}>
+    <circle cx="12" cy="12" r="9" />
+    <ellipse cx="12" cy="12" rx="4" ry="9" />
+    <line x1="3.5" y1="12" x2="20.5" y2="12" />
+  </svg>
+);
+
+export const InfoCircleIcon: Component<IconProps> = (p) => (
+  <svg width={p.size ?? 17} height={p.size ?? 17} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" class={p.class}>
+    <circle cx="12" cy="12" r="9" />
+    <line x1="12" y1="11" x2="12" y2="16.5" />
+    <circle cx="12" cy="7.5" r="1" fill="currentColor" stroke="none" />
   </svg>
 );

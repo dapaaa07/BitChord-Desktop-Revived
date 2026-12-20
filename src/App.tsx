@@ -5,10 +5,15 @@ import {
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  DatabaseIcon,
   DownloadIcon,
   ExpandIcon,
+  FungChordLogoIcon,
+  GaugeIcon,
+  GlobeIcon,
   HistoryIcon,
   HomeIcon,
+  InfoCircleIcon,
   LibraryStackIcon,
   LocalShelfIcon,
   LyricsIcon,
@@ -19,10 +24,13 @@ import {
   MoodSparkleIcon,
   NewGridIcon,
   NextIcon,
+  PaletteBrushIcon,
   PauseIcon,
+  PlayCircleIcon,
   PlayIcon,
   PlusIcon,
   PrevIcon,
+  PuzzleIcon,
   QueueIcon,
   RadioIcon,
   RefreshIcon,
@@ -30,10 +38,14 @@ import {
   SettingsIcon,
   ShuffleIcon,
   SlidersIcon,
+  SmartphoneIcon,
+  SpeakerIcon,
   SpotifyIcon,
   StarIcon,
   UserIcon,
+  UsersGroupIcon,
   VolumeIcon,
+  WifiWaveIcon,
 } from "./components/Icons";
 import { LyricsView } from "./components/LyricsView";
 import {
@@ -326,6 +338,12 @@ export function App() {
   const [artistLoading, setArtistLoading] = createSignal(false);
   const [artistOriginTab, setArtistOriginTab] = createSignal<NavPage>("search");
   const [artistDominantRgb, setArtistDominantRgb] = createSignal<RgbColor | null>(null);
+  const [settingsSearch, setSettingsSearch] = createSignal("");
+  const [settingsSection, setSettingsSection] = createSignal<string | null>(null);
+  const [directSourceStream, setDirectSourceStream] = createSignal(true);
+  const [autoAdvanceEnabled, setAutoAdvanceEnabled] = createSignal(true);
+  const [explicitContentAllowed, setExplicitContentAllowed] = createSignal(true);
+  const [appLanguage, setAppLanguage] = createSignal("English");
   const [subscribedArtists, setSubscribedArtists] = createSignal<SubscribedArtist[]>(
     loadInitialSubscribedArtists()
   );
@@ -1070,6 +1088,7 @@ export function App() {
           !next.lastError &&
           !manualStopLock &&
           !advancingAuto &&
+          autoAdvanceEnabled() &&
           queue().length > 0
         ) {
           advancingAuto = true;
@@ -1175,7 +1194,7 @@ export function App() {
       case "audio":
         return "Audio Engine & DSP";
       case "settings":
-        return "Settings & Session";
+        return "Settings";
     }
   };
 
@@ -1304,17 +1323,17 @@ export function App() {
 
   return (
     <div classList={{ "astra-shell": true, "sidebar-collapsed": sidebarCollapsed() }}>
-      {/* BitChord Original Left Sidebar */}
+      {/* FungChord Left Sidebar */}
       <aside class="astra-sidebar">
         <div class="sidebar-brand">
           <button
             type="button"
             class="brand-left brand-mark-btn"
             onClick={() => (sidebarCollapsed() ? toggleSidebar() : navigate("home"))}
-            title="BitChord"
+            title="FungChord"
           >
-            <BitChordLogoIcon size={24} class="brand-wave-icon" />
-            <span class="brand-name">BitChord</span>
+            <FungChordLogoIcon size={25} />
+            <span class="brand-name">FungChord</span>
           </button>
           <button
             type="button"
@@ -2333,12 +2352,12 @@ export function App() {
                           <BitChordLogoIcon size={18} class="stat-brand-mark" />
                         </div>
                         <div class="stat-value">
-                          {recentOrSecondArtist()?.name ?? currentTrack()?.title ?? "BitChord"}
+                          {recentOrSecondArtist()?.name ?? currentTrack()?.title ?? "FungChord"}
                         </div>
                         <div class="stat-sub">
                           {recentOrSecondArtist()
                             ? `${Math.max(1, Math.round(recentOrSecondArtist()!.secs / 60))} mins · ${recentOrSecondArtist()!.plays} plays`
-                            : "BitChord Rust Engine"}
+                            : "FungChord Rust Engine"}
                         </div>
                       </div>
                     </div>
@@ -3703,154 +3722,746 @@ export function App() {
               </div>
             </Show>
 
-            {/* SETTINGS & SESSION VIEW */}
+            {/* SETTINGS VIEW (Grouped Apple / BitChord Settings Layout) */}
             <Show when={page() === "settings"}>
-              <div class="astra-card">
-                <div class="shelf-header" style={{ "margin-bottom": "12px" }}>
-                  <div>
-                    <h3 style={{ margin: 0 }}>Appearance &amp; Audio Engine</h3>
-                    <p class="secondary" style={{ margin: "2px 0 0", "font-size": "12.5px" }}>
-                      Customize Visual Astra theme and configure native WASAPI / 10-Band EQ.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    class="pill-btn primary"
-                    onClick={() => navigate("audio")}
-                  >
-                    <SlidersIcon size={14} /> Open Audio &amp; DSP
-                  </button>
-                </div>
-                <div class="theme-segmented" style={{ "max-width": "280px" }}>
-                  <button
-                    type="button"
-                    classList={{ active: theme() === "dark" }}
-                    onClick={() => setTheme("dark")}
-                  >
-                    Dark
-                  </button>
-                  <button
-                    type="button"
-                    classList={{ active: theme() === "pitch_black" }}
-                    onClick={() => setTheme("pitch_black")}
-                  >
-                    OLED
-                  </button>
-                  <button
-                    type="button"
-                    classList={{ active: theme() === "light" }}
-                    onClick={() => setTheme("light")}
-                  >
-                    Light
-                  </button>
-                </div>
-              </div>
+              {(() => {
+                const q = () => settingsSearch().trim().toLowerCase();
+                const matches = (text: string) => !q() || text.toLowerCase().includes(q());
+                const sec = () => settingsSection();
 
-              <div class="astra-grid-2">
-                <div class="astra-card">
-                  <h3>YouTube Music Session</h3>
-                  <p class="secondary">
-                    Sign in to sync personalized Home shelves and bypass guest BotGuard limits.
-                  </p>
-                  <div class="chip-row" style={{ "margin-top": "12px" }}>
-                    <Show when={!ytSignedIn() && !ytSigninAwaiting()}>
-                      <button type="button" class="pill-btn primary" onClick={startSignin}>
-                        Sign In with YouTube
-                      </button>
-                    </Show>
-                    <Show when={ytSigninAwaiting()}>
-                      <button type="button" class="pill-btn primary" onClick={finishSignin}>
-                        Complete Sign-In
-                      </button>
-                    </Show>
-                    <Show when={ytSignedIn()}>
-                      <button type="button" class="pill-btn" onClick={signOutYt}>
-                        Sign Out
-                      </button>
-                    </Show>
-                  </div>
+                const exportBackupJson = () => {
+                  const payload = {
+                    app: "FungChord",
+                    exportedAt: new Date().toISOString(),
+                    playlists: playlists(),
+                    history: historyTracks(),
+                    listenStats: listenStats(),
+                    subscribedArtists: subscribedArtists(),
+                  };
+                  const blob = new Blob([JSON.stringify(payload, null, 2)], {
+                    type: "application/json",
+                  });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = `fungchord-backup-${new Date().toISOString().slice(0, 10)}.json`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                };
 
-                  <div class="queue-section-label" style={{ "margin-top": "18px" }}>
-                    InnerTube Client Profile
-                  </div>
-                  <div class="chip-row">
-                    <For
-                      each={
-                        [
-                          ["auto", "AUTO (Smart)"],
-                          ["vision_os", "VISIONOS"],
-                          ["web_remix", "WEB_REMIX"],
-                          ["android_vr", "ANDROID_VR"],
-                          ["ios", "IOS"],
-                        ] as [PlayerClientProfile, string][]
-                      }
-                    >
-                      {([p, label]) => (
+                return (
+                  <div class="settings-page">
+                    <div class="settings-header-bar">
+                      <Show
+                        when={sec()}
+                        fallback={<h2 class="settings-heading">Settings</h2>}
+                      >
+                        <div class="settings-sub-header">
+                          <button
+                            type="button"
+                            class="pill-btn"
+                            onClick={() => setSettingsSection(null)}
+                          >
+                            <ChevronLeftIcon size={14} /> Settings
+                          </button>
+                          <h2 class="settings-heading">{sec()}</h2>
+                        </div>
+                      </Show>
+                    </div>
+
+                    <Show when={!sec()}>
+                      <div class="settings-search-pill">
+                        <SearchIcon size={16} />
+                        <input
+                          type="text"
+                          value={settingsSearch()}
+                          onInput={(e) => setSettingsSearch(e.currentTarget.value)}
+                          placeholder="Search settings"
+                        />
+                        <Show when={q()}>
+                          <button
+                            type="button"
+                            class="search-clear-btn"
+                            onClick={() => setSettingsSearch("")}
+                          >
+                            Clear
+                          </button>
+                        </Show>
+                      </div>
+
+                      {/* Group 1: Account & Integrations / Social / Cross Control */}
+                      <Show
+                        when={
+                          matches("Account & integrations YouTube Google") ||
+                          matches("Listen together Share code") ||
+                          matches("Cross Control Settings Android Wi-Fi")
+                        }
+                      >
+                        <div class="settings-group-card">
+                          <Show when={matches("Account & integrations YouTube Google")}>
+                            <button
+                              type="button"
+                              class="settings-row"
+                              onClick={() => setSettingsSection("Account & integrations")}
+                            >
+                              <span class="settings-row-icon"><UserIcon size={17} /></span>
+                              <div class="settings-row-text">
+                                <div class="settings-row-title">Account &amp; integrations</div>
+                                <div class="settings-row-sub">
+                                  {ytSignedIn()
+                                    ? `Signed in as ${ytAccountName() || "Google Account"}`
+                                    : "Sign in to sync YouTube Music history & playlists"}
+                                </div>
+                              </div>
+                              <ChevronRightIcon size={15} class="settings-chevron" />
+                            </button>
+                          </Show>
+
+                          <Show when={matches("Listen together Share code")}>
+                            <button
+                              type="button"
+                              class="settings-row"
+                              onClick={() => setSettingsSection("Listen together")}
+                            >
+                              <span class="settings-row-icon"><UsersGroupIcon size={17} /></span>
+                              <div class="settings-row-text">
+                                <div class="settings-row-title">Listen together</div>
+                                <div class="settings-row-sub">
+                                  Share a code and play the same music, in time
+                                </div>
+                              </div>
+                              <ChevronRightIcon size={15} class="settings-chevron" />
+                            </button>
+                          </Show>
+
+                          <Show when={matches("Cross Control Settings Android Wi-Fi")}>
+                            <button
+                              type="button"
+                              class="settings-row"
+                              onClick={() => setSettingsSection("Cross Control Settings")}
+                            >
+                              <span class="settings-row-icon"><SmartphoneIcon size={17} /></span>
+                              <div class="settings-row-text">
+                                <div class="settings-row-title">Cross Control Settings</div>
+                                <div class="settings-row-sub">
+                                  Control this PC from FungChord Android on Wi-Fi
+                                </div>
+                              </div>
+                              <ChevronRightIcon size={15} class="settings-chevron" />
+                            </button>
+                          </Show>
+                        </div>
+                      </Show>
+
+                      {/* Section: AUDIO QUALITY */}
+                      <Show
+                        when={
+                          matches("Music sources order") ||
+                          matches("Direct source stream") ||
+                          matches("Audio quality Lossless WASAPI EQ") ||
+                          matches("Dolby Atmos Spatial Audio")
+                        }
+                      >
+                        <div class="settings-section-label">AUDIO QUALITY</div>
+                        <div class="settings-group-card">
+                          <Show when={matches("Music sources order")}>
+                            <button
+                              type="button"
+                              class="settings-row"
+                              onClick={() => setSettingsSection("Music sources")}
+                            >
+                              <span class="settings-row-icon"><PuzzleIcon size={17} /></span>
+                              <div class="settings-row-text">
+                                <div class="settings-row-title">Music sources</div>
+                                <div class="settings-row-sub">
+                                  Where audio comes from and the order used
+                                </div>
+                              </div>
+                              <ChevronRightIcon size={15} class="settings-chevron" />
+                            </button>
+                          </Show>
+
+                          <Show when={matches("Direct source stream")}>
+                            <div
+                              class="settings-row"
+                              onClick={() => setDirectSourceStream((v) => !v)}
+                            >
+                              <span class="settings-row-icon"><WifiWaveIcon size={17} /></span>
+                              <div class="settings-row-text">
+                                <div class="settings-row-title">Direct source stream</div>
+                                <div class="settings-row-sub">
+                                  Stream native Symphonia audio directly via local proxy
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={directSourceStream()}
+                                classList={{ "settings-switch": true, on: directSourceStream() }}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setDirectSourceStream((v) => !v);
+                                }}
+                              />
+                            </div>
+                          </Show>
+
+                          <Show when={matches("Audio quality Lossless WASAPI EQ")}>
+                            <button
+                              type="button"
+                              class="settings-row"
+                              onClick={() => navigate("audio")}
+                            >
+                              <span class="settings-row-icon"><SlidersIcon size={17} /></span>
+                              <div class="settings-row-text">
+                                <div class="settings-row-title">Audio quality</div>
+                                <div class="settings-row-sub">
+                                  WASAPI output, 10-band Parametric EQ &amp; Bit-Perfect DSP
+                                </div>
+                              </div>
+                              <span class="settings-row-value">
+                                {dsp().bitPerfect
+                                  ? "Bit-Perfect"
+                                  : outputMode() === "wasapi_exclusive"
+                                    ? "Exclusive"
+                                    : "Lossless"}
+                              </span>
+                              <ChevronRightIcon size={15} class="settings-chevron" />
+                            </button>
+                          </Show>
+
+                          <Show when={matches("Dolby Atmos Spatial Audio")}>
+                            <div
+                              class="settings-row"
+                              onClick={() =>
+                                void applyDsp({ spatialEnabled: !dsp().spatialEnabled })
+                              }
+                            >
+                              <span class="settings-row-icon"><SpeakerIcon size={17} /></span>
+                              <div class="settings-row-text">
+                                <div class="settings-row-title">Spatial Audio / Atmos</div>
+                                <div class="settings-row-sub">
+                                  Play the more immersive, surround soundstage when available
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={dsp().spatialEnabled}
+                                classList={{ "settings-switch": true, on: dsp().spatialEnabled }}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void applyDsp({ spatialEnabled: !dsp().spatialEnabled });
+                                }}
+                              />
+                            </div>
+                          </Show>
+                        </div>
+                      </Show>
+
+                      {/* Group 3: System & Preferences List */}
+                      <div class="settings-group-card">
+                        <Show when={matches("Downloads")}>
+                          <button
+                            type="button"
+                            class="settings-row"
+                            onClick={() => navigate("downloads")}
+                          >
+                            <span class="settings-row-icon"><DownloadIcon size={17} /></span>
+                            <div class="settings-row-text">
+                              <div class="settings-row-title">Downloads</div>
+                            </div>
+                            <ChevronRightIcon size={15} class="settings-chevron" />
+                          </button>
+                        </Show>
+
+                        <Show when={matches("Playback")}>
+                          <button
+                            type="button"
+                            class="settings-row"
+                            onClick={() => setSettingsSection("Playback")}
+                          >
+                            <span class="settings-row-icon"><PlayCircleIcon size={17} /></span>
+                            <div class="settings-row-text">
+                              <div class="settings-row-title">Playback</div>
+                            </div>
+                            <ChevronRightIcon size={15} class="settings-chevron" />
+                          </button>
+                        </Show>
+
+                        <Show when={matches("Content preferences")}>
+                          <button
+                            type="button"
+                            class="settings-row"
+                            onClick={() => setSettingsSection("Content preferences")}
+                          >
+                            <span class="settings-row-icon"><RadioIcon size={17} /></span>
+                            <div class="settings-row-text">
+                              <div class="settings-row-title">Content preferences</div>
+                            </div>
+                            <ChevronRightIcon size={15} class="settings-chevron" />
+                          </button>
+                        </Show>
+
+                        <Show when={matches("Appearance Theme Dark Light OLED")}>
+                          <button
+                            type="button"
+                            class="settings-row"
+                            onClick={() => setSettingsSection("Appearance")}
+                          >
+                            <span class="settings-row-icon"><PaletteBrushIcon size={17} /></span>
+                            <div class="settings-row-text">
+                              <div class="settings-row-title">Appearance</div>
+                            </div>
+                            <span class="settings-row-value">
+                              {theme() === "dark"
+                                ? "Dark"
+                                : theme() === "pitch_black"
+                                  ? "OLED"
+                                  : "Light"}
+                            </span>
+                            <ChevronRightIcon size={15} class="settings-chevron" />
+                          </button>
+                        </Show>
+
+                        <Show when={matches("Performance Rust Engine")}>
+                          <button
+                            type="button"
+                            class="settings-row"
+                            onClick={() => setSettingsSection("Performance")}
+                          >
+                            <span class="settings-row-icon"><GaugeIcon size={17} /></span>
+                            <div class="settings-row-text">
+                              <div class="settings-row-title">Performance</div>
+                            </div>
+                            <ChevronRightIcon size={15} class="settings-chevron" />
+                          </button>
+                        </Show>
+
+                        <Show when={matches("Local Music")}>
+                          <button
+                            type="button"
+                            class="settings-row"
+                            onClick={() => navigate("local")}
+                          >
+                            <span class="settings-row-icon"><LocalShelfIcon size={17} /></span>
+                            <div class="settings-row-text">
+                              <div class="settings-row-title">Local Music</div>
+                            </div>
+                            <ChevronRightIcon size={15} class="settings-chevron" />
+                          </button>
+                        </Show>
+
+                        <Show when={matches("Storage Cache")}>
+                          <button
+                            type="button"
+                            class="settings-row"
+                            onClick={() => setSettingsSection("Storage")}
+                          >
+                            <span class="settings-row-icon"><DatabaseIcon size={17} /></span>
+                            <div class="settings-row-text">
+                              <div class="settings-row-title">Storage</div>
+                            </div>
+                            <ChevronRightIcon size={15} class="settings-chevron" />
+                          </button>
+                        </Show>
+
+                        <Show when={matches("Backup and Restore")}>
+                          <button
+                            type="button"
+                            class="settings-row"
+                            onClick={() => setSettingsSection("Backup and Restore")}
+                          >
+                            <span class="settings-row-icon"><RefreshIcon size={17} /></span>
+                            <div class="settings-row-text">
+                              <div class="settings-row-title">Backup and Restore</div>
+                            </div>
+                            <ChevronRightIcon size={15} class="settings-chevron" />
+                          </button>
+                        </Show>
+
+                        <Show when={matches("Miscellaneous Shortcuts")}>
+                          <button
+                            type="button"
+                            class="settings-row"
+                            onClick={() => setShortcutsOpen(true)}
+                          >
+                            <span class="settings-row-icon"><SlidersIcon size={17} /></span>
+                            <div class="settings-row-text">
+                              <div class="settings-row-title">Miscellaneous</div>
+                            </div>
+                            <ChevronRightIcon size={15} class="settings-chevron" />
+                          </button>
+                        </Show>
+
+                        <Show when={matches("Language Bahasa English")}>
+                          <button
+                            type="button"
+                            class="settings-row"
+                            onClick={() => setSettingsSection("Language")}
+                          >
+                            <span class="settings-row-icon"><GlobeIcon size={17} /></span>
+                            <div class="settings-row-text">
+                              <div class="settings-row-title">Language</div>
+                            </div>
+                            <span class="settings-row-value">{appLanguage()}</span>
+                            <ChevronRightIcon size={15} class="settings-chevron" />
+                          </button>
+                        </Show>
+
+                        <Show when={matches("Window & system Mica Sidebar")}>
+                          <button
+                            type="button"
+                            class="settings-row"
+                            onClick={() => setSettingsSection("Window & system")}
+                          >
+                            <span class="settings-row-icon"><SettingsIcon size={17} /></span>
+                            <div class="settings-row-text">
+                              <div class="settings-row-title">Window &amp; system</div>
+                            </div>
+                            <ChevronRightIcon size={15} class="settings-chevron" />
+                          </button>
+                        </Show>
+
+                        <Show when={matches("About FungChord BitChord Rust")}>
+                          <button
+                            type="button"
+                            class="settings-row"
+                            onClick={() => setSettingsSection("About FungChord")}
+                          >
+                            <span class="settings-row-icon"><InfoCircleIcon size={17} /></span>
+                            <div class="settings-row-text">
+                              <div class="settings-row-title">About FungChord</div>
+                            </div>
+                            <ChevronRightIcon size={15} class="settings-chevron" />
+                          </button>
+                        </Show>
+                      </div>
+                    </Show>
+
+                    {/* Sub-pages for Settings */}
+                    <Show when={sec() === "Account & integrations"}>
+                      <div class="astra-card">
+                        <h3>YouTube Music &amp; Google Account</h3>
+                        <p class="secondary">
+                          Sign in to sync your personalized Home shelves, account history, and Google profile.
+                        </p>
+                        <div class="chip-row" style={{ "margin-top": "12px" }}>
+                          <Show when={!ytSignedIn() && !ytSigninAwaiting()}>
+                            <button type="button" class="pill-btn primary" onClick={startSignin}>
+                              Sign In with YouTube
+                            </button>
+                          </Show>
+                          <Show when={ytSigninAwaiting()}>
+                            <button type="button" class="pill-btn primary" onClick={finishSignin}>
+                              Complete Sign-In
+                            </button>
+                          </Show>
+                          <Show when={ytSignedIn()}>
+                            <button type="button" class="pill-btn" onClick={signOutYt}>
+                              Sign Out ({ytAccountName() || "Google"})
+                            </button>
+                          </Show>
+                        </div>
+                      </div>
+                    </Show>
+
+                    <Show when={sec() === "Music sources"}>
+                      <div class="astra-card">
+                        <h3>InnerTube Client Profile</h3>
+                        <p class="secondary">
+                          Select which InnerTube player client FungChord uses when resolving streams.
+                        </p>
+                        <div class="chip-row" style={{ "margin-top": "12px" }}>
+                          <For
+                            each={
+                              [
+                                ["auto", "AUTO (Smart)"],
+                                ["vision_os", "VISIONOS"],
+                                ["web_remix", "WEB_REMIX"],
+                                ["android_vr", "ANDROID_VR"],
+                                ["ios", "IOS"],
+                              ] as [PlayerClientProfile, string][]
+                            }
+                          >
+                            {([p, label]) => (
+                              <button
+                                type="button"
+                                classList={{ chip: true, active: clientProfile() === p }}
+                                onClick={() => setClientProfile(p)}
+                              >
+                                {label}
+                              </button>
+                            )}
+                          </For>
+                        </div>
+                        <label
+                          style={{
+                            display: "flex",
+                            "align-items": "center",
+                            gap: "8px",
+                            "margin-top": "14px",
+                            "font-size": "13px",
+                          }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={usePoToken()}
+                            onChange={(e) => setUsePoToken(e.currentTarget.checked)}
+                          />
+                          Force BotGuard PoToken mint on non-WEB_REMIX clients
+                        </label>
+                      </div>
+                    </Show>
+
+                    <Show when={sec() === "Appearance"}>
+                      <div class="astra-card">
+                        <h3>Visual Astra Theme</h3>
+                        <p class="secondary">
+                          Choose between Dark, OLED Pitch Black, and Light Liquid Glass themes.
+                        </p>
+                        <div class="theme-segmented" style={{ "max-width": "320px", "margin-top": "12px" }}>
+                          <button
+                            type="button"
+                            classList={{ active: theme() === "dark" }}
+                            onClick={() => setTheme("dark")}
+                          >
+                            Dark
+                          </button>
+                          <button
+                            type="button"
+                            classList={{ active: theme() === "pitch_black" }}
+                            onClick={() => setTheme("pitch_black")}
+                          >
+                            OLED
+                          </button>
+                          <button
+                            type="button"
+                            classList={{ active: theme() === "light" }}
+                            onClick={() => setTheme("light")}
+                          >
+                            Light
+                          </button>
+                        </div>
+                      </div>
+                    </Show>
+
+                    <Show when={sec() === "Playback"}>
+                      <div class="astra-card">
+                        <h3>Playback &amp; Signal Chain</h3>
+                        <div class="kv-row">
+                          <span>Auto-advance Up Next queue</span>
+                          <button
+                            type="button"
+                            classList={{ "settings-switch": true, on: autoAdvanceEnabled() }}
+                            onClick={() => setAutoAdvanceEnabled((v) => !v)}
+                          />
+                        </div>
+                        <div class="kv-row">
+                          <span>-14 LUFS Loudness Normalization</span>
+                          <button
+                            type="button"
+                            classList={{ "settings-switch": true, on: dsp().loudnessNormEnabled }}
+                            onClick={() =>
+                              void applyDsp({ loudnessNormEnabled: !dsp().loudnessNormEnabled })
+                            }
+                          />
+                        </div>
+                        <div class="kv-row">
+                          <span>Bit-Perfect Mode (Bypass DSP)</span>
+                          <button
+                            type="button"
+                            classList={{ "settings-switch": true, on: dsp().bitPerfect }}
+                            onClick={() => void applyDsp({ bitPerfect: !dsp().bitPerfect })}
+                          />
+                        </div>
+                        <div style={{ "margin-top": "12px" }}>
+                          <button
+                            type="button"
+                            class="pill-btn primary"
+                            onClick={() => navigate("audio")}
+                          >
+                            Open 10-Band EQ &amp; WASAPI Settings
+                          </button>
+                        </div>
+                      </div>
+                    </Show>
+
+                    <Show when={sec() === "Performance"}>
+                      <div class="astra-card">
+                        <h3>FungChord Rust Engine Telemetry</h3>
+                        <div class="kv-row">
+                          <span>Platform</span>
+                          <strong>{engineStatus()?.platform ?? "windows-x86_64"}</strong>
+                        </div>
+                        <div class="kv-row">
+                          <span>UI Stack</span>
+                          <strong>{engineStatus()?.uiStack ?? "Tauri v2 + SolidJS (WebView2)"}</strong>
+                        </div>
+                        <div class="kv-row">
+                          <span>Local Stream Proxy</span>
+                          <strong>{engineStatus()?.streamProxyUrl ?? "-"}</strong>
+                        </div>
+                        <div class="kv-row">
+                          <span>Audio Pipeline</span>
+                          <strong>
+                            {audioState().isPlaying
+                              ? audioState().isPaused
+                                ? "Paused"
+                                : "Playing"
+                              : "Idle"}{" "}
+                            · {audioState().sourceCodec ?? "None"}
+                          </strong>
+                        </div>
+                        <Show when={resolvedPlayback()}>
+                          <div class="kv-row">
+                            <span>Last Resolve</span>
+                            <strong>
+                              {resolvedPlayback()!.player.clientUsed} ·{" "}
+                              {resolvedPlayback()!.player.resolveMs}ms
+                            </strong>
+                          </div>
+                        </Show>
+                      </div>
+                    </Show>
+
+                    <Show when={sec() === "Storage"}>
+                      <div class="astra-card">
+                        <h3>Local Storage</h3>
+                        <div class="kv-row">
+                          <span>Listening history ({historyTracks().length} tracks)</span>
+                          <button
+                            type="button"
+                            class="pill-btn"
+                            onClick={() => {
+                              setHistoryTracks([]);
+                              localStorage.removeItem("bitchord_history");
+                            }}
+                          >
+                            Clear
+                          </button>
+                        </div>
+                        <div class="kv-row">
+                          <span>Search queries ({searchQueryHistory().length} saved)</span>
+                          <button
+                            type="button"
+                            class="pill-btn"
+                            onClick={() => {
+                              setSearchQueryHistory([]);
+                              localStorage.removeItem("bitchord_search_queries");
+                            }}
+                          >
+                            Clear
+                          </button>
+                        </div>
+                        <div class="kv-row">
+                          <span>Custom playlists ({playlists().length})</span>
+                          <span class="secondary">{playlists().length} stored</span>
+                        </div>
+                      </div>
+                    </Show>
+
+                    <Show when={sec() === "Backup and Restore"}>
+                      <div class="astra-card">
+                        <h3>Backup &amp; Restore</h3>
+                        <p class="secondary">
+                          Export your playlists, listening stats, history, and subscribed artists as JSON.
+                        </p>
                         <button
                           type="button"
-                          classList={{ chip: true, active: clientProfile() === p }}
-                          onClick={() => setClientProfile(p)}
+                          class="pill-btn primary"
+                          style={{ "margin-top": "10px" }}
+                          onClick={exportBackupJson}
                         >
-                          {label}
+                          Export FungChord Backup (.json)
                         </button>
-                      )}
-                    </For>
-                  </div>
+                      </div>
+                    </Show>
 
-                  <label
-                    style={{
-                      display: "flex",
-                      "align-items": "center",
-                      gap: "8px",
-                      "margin-top": "14px",
-                      "font-size": "13px",
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={usePoToken()}
-                      onChange={(e) => setUsePoToken(e.currentTarget.checked)}
-                    />
-                    Force BotGuard PoToken mint on non-WEB_REMIX clients
-                  </label>
-                </div>
+                    <Show when={sec() === "Content preferences"}>
+                      <div class="astra-card">
+                        <h3>Content Preferences</h3>
+                        <div class="kv-row">
+                          <span>Allow explicit tracks &amp; music videos</span>
+                          <button
+                            type="button"
+                            classList={{ "settings-switch": true, on: explicitContentAllowed() }}
+                            onClick={() => setExplicitContentAllowed((v) => !v)}
+                          />
+                        </div>
+                      </div>
+                    </Show>
 
-                <div class="astra-card">
-                  <h3>Visual Astra &amp; Runtime</h3>
-                  <div class="kv-row">
-                    <span>Platform</span>
-                    <strong>{engineStatus()?.platform ?? "windows-x86_64"}</strong>
+                    <Show when={sec() === "Language"}>
+                      <div class="astra-card">
+                        <h3>Display Language</h3>
+                        <div class="chip-row" style={{ "margin-top": "10px" }}>
+                          {["English", "Bahasa Indonesia"].map((lang) => (
+                            <button
+                              type="button"
+                              classList={{ chip: true, active: appLanguage() === lang }}
+                              onClick={() => setAppLanguage(lang)}
+                            >
+                              {lang}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </Show>
+
+                    <Show when={sec() === "Window & system"}>
+                      <div class="astra-card">
+                        <h3>Window &amp; System</h3>
+                        <div class="kv-row">
+                          <span>Compact Icon Rail Sidebar</span>
+                          <button
+                            type="button"
+                            classList={{ "settings-switch": true, on: sidebarCollapsed() }}
+                            onClick={toggleSidebar}
+                          />
+                        </div>
+                        <div class="kv-row">
+                          <span>Windows DWM Mica Backdrop</span>
+                          <strong>Enabled</strong>
+                        </div>
+                      </div>
+                    </Show>
+
+                    <Show
+                      when={
+                        sec() === "Listen together" ||
+                        sec() === "Cross Control Settings"
+                      }
+                    >
+                      <div class="astra-card">
+                        <h3>{sec()}</h3>
+                        <p class="secondary" style={{ margin: 0 }}>
+                          Planned companion sync feature for FungChord Desktop. Core playback, library, and WASAPI audio engine are active.
+                        </p>
+                      </div>
+                    </Show>
+
+                    <Show when={sec() === "About FungChord"}>
+                      <div class="astra-card about-fungchord-card">
+                        <div style={{ display: "flex", "align-items": "center", gap: "14px", "margin-bottom": "12px" }}>
+                          <FungChordLogoIcon size={44} />
+                          <div>
+                            <h3 style={{ margin: 0 }}>FungChord Desktop</h3>
+                            <div class="secondary" style={{ "font-size": "12.5px" }}>
+                              Version {engineStatus()?.version ?? "0.1.0"} · Rust + Tauri v2 + SolidJS
+                            </div>
+                          </div>
+                        </div>
+                        <p class="secondary" style={{ "font-size": "13px", "line-height": 1.6, margin: 0 }}>
+                          FungChord is a lightweight native Windows rewrite of the open-source{" "}
+                          <strong>BitChord Desktop Revived</strong> project, engineered in Rust for
+                          low memory usage, compact installer size, and native WASAPI audio.
+                        </p>
+                      </div>
+                    </Show>
                   </div>
-                  <div class="kv-row">
-                    <span>Stack</span>
-                    <strong>{engineStatus()?.uiStack ?? "Tauri v2 + SolidJS"}</strong>
-                  </div>
-                  <div class="kv-row">
-                    <span>Local Stream Proxy</span>
-                    <strong>{engineStatus()?.streamProxyUrl ?? "-"}</strong>
-                  </div>
-                  <div class="kv-row">
-                    <span>Audio Pipeline</span>
-                    <strong>
-                      {audioState().isPlaying
-                        ? audioState().isPaused
-                          ? "Paused"
-                          : "Playing"
-                        : "Idle"}{" "}
-                      · {audioState().sourceCodec ?? "None"}
-                    </strong>
-                  </div>
-                  <Show when={resolvedPlayback()}>
-                    <div class="kv-row">
-                      <span>Last Resolve</span>
-                      <strong>
-                        {resolvedPlayback()!.player.clientUsed} ·{" "}
-                        {resolvedPlayback()!.player.resolveMs}ms
-                      </strong>
-                    </div>
-                  </Show>
-                </div>
-              </div>
+                );
+              })()}
             </Show>
           </main>
 
@@ -3968,7 +4579,7 @@ export function App() {
                 <TrackArt
                   url={currentTrack()?.thumbnailUrl}
                   videoId={currentTrack()?.videoId}
-                  title={currentTrack()?.title ?? "BitChord"}
+                  title={currentTrack()?.title ?? "FungChord"}
                   size={160}
                   loading="eager"
                 />

@@ -29,11 +29,11 @@ export function TrackArt(props: TrackArtProps) {
   };
 
   const colors = createMemo(() =>
-    artworkAmbientColors(`${props.videoId ?? ""}:${props.title ?? "BitChord"}`)
+    artworkAmbientColors(`${props.videoId ?? ""}:${props.title ?? "FungChord"}`)
   );
   const monogram = createMemo(() => {
-    const ch = (props.title ?? "B").trim().charAt(0).toUpperCase();
-    return ch || "B";
+    const ch = (props.title ?? "F").trim().charAt(0).toUpperCase();
+    return ch || "F";
   });
 
   return (

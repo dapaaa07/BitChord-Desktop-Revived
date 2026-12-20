@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "BitChord",
+  "productName": "FungChord",
   "version": "0.1.0",
-  "identifier": "com.music.bitchord.rust",
+  "identifier": "com.music.fungchord.rust",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "BitChord",
+        "title": "FungChord",
         "width": 1240,
         "height": 800,
         "minWidth": 960,
