@@ -168,6 +168,19 @@ pub struct SearchSuggestionsResult {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ArtistPageResult {
+    pub browse_id: String,
+    pub name: String,
+    pub avatar_url: Option<String>,
+    pub subscribers: Option<String>,
+    pub monthly_listeners: Option<String>,
+    pub description: Option<String>,
+    pub top_songs: Vec<SearchTrackResult>,
+    pub shelves: Vec<HomeShelf>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct StreamFormatInfo {
     pub itag: u64,
     pub mime_type: String,
@@ -564,6 +577,42 @@ impl InnerTubeClient {
         let mut shelves = Vec::new();
         collect_shelves(&val, &mut shelves);
         Ok(shelves)
+    }
+
+    /// Fetches a full YouTube Music Artist page (`UC...` channel browseId):
+    /// header metadata (avatar, subscribers, monthly listeners), top songs, albums, singles,
+    /// music videos, live performances, playlists, and similar artists.
+    pub async fn fetch_artist_page(
+        &self,
+        browse_id: &str,
+        visitor_data: Option<&str>,
+        cookie: Option<&str>,
+    ) -> Result<ArtistPageResult, InnerTubeError> {
+        let payload = json!({
+            "context": Self::build_web_remix_context(visitor_data),
+            "browseId": browse_id
+        });
+        let headers = Self::build_web_remix_headers(visitor_data, cookie);
+
+        let resp = self
+            .http
+            .post(format!("{MUSIC_BASE}/browse?prettyPrint=false"))
+            .headers(headers)
+            .json(&payload)
+            .send()
+            .await?;
+
+        let status = resp.status();
+        let text = resp.text().await?;
+        if !status.is_success() {
+            return Err(InnerTubeError::Status {
+                status: status.as_u16(),
+                body: text,
+            });
+        }
+
+        let val: Value = serde_json::from_str(&text)?;
+        Ok(parse_artist_page_response(browse_id, &val))
     }
 
     /// Fetches Up Next / Radio queue (`RDAMVM<video_id>`) from YouTube Music `next`.
@@ -1642,6 +1691,13 @@ fn parse_music_two_row_item(renderer: &Value) -> Option<SearchTrackResult> {
             }),
     );
 
+    let inferred_kind = infer_kind_from_text_or_id(
+        SearchFilter::All,
+        subtitle_joined.as_deref().unwrap_or(""),
+        &video_id,
+        browse_id.as_deref(),
+    );
+
     Some(SearchTrackResult {
         video_id,
         title,
@@ -1651,8 +1707,75 @@ fn parse_music_two_row_item(renderer: &Value) -> Option<SearchTrackResult> {
         subtitle: subtitle_joined,
         browse_id,
         playlist_id,
-        kind: None,
+        kind: Some(inferred_kind),
     })
+}
+
+fn parse_artist_page_response(browse_id: &str, val: &Value) -> ArtistPageResult {
+    let header = val
+        .pointer("/header/musicImmersiveHeaderRenderer")
+        .or_else(|| val.pointer("/header/musicVisualHeaderRenderer"))
+        .or_else(|| val.pointer("/header/musicDetailHeaderRenderer"));
+
+    let name = header
+        .and_then(|h| h.pointer("/title/runs/0/text"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("Artist")
+        .to_string();
+
+    let avatar_url = header.and_then(|h| {
+        extract_last_thumbnail_url(
+            h.pointer("/thumbnail/musicThumbnailRenderer/thumbnail/thumbnails")
+                .or_else(|| h.pointer("/foregroundThumbnail/musicThumbnailRenderer/thumbnail/thumbnails"))
+                .or_else(|| h.pointer("/thumbnail/croppedSquareThumbnailRenderer/thumbnail/thumbnails")),
+        )
+    });
+
+    let subscribers = header.and_then(|h| {
+        h.pointer("/subscriptionButton/subscribeButtonRenderer/subscriberCountText/runs/0/text")
+            .or_else(|| {
+                h.pointer("/subscriptionButton/subscribeButtonRenderer/longSubscriberCountText/runs/0/text")
+            })
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string())
+    });
+
+    let monthly_listeners = header.and_then(|h| {
+        h.pointer("/monthlyListenerCount/runs/0/text")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string())
+    });
+
+    let description = header.and_then(|h| {
+        h.pointer("/description/runs/0/text")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string())
+    });
+
+    let mut all_shelves = Vec::new();
+    collect_shelves(val, &mut all_shelves);
+
+    let mut top_songs = Vec::new();
+    let mut shelves = Vec::new();
+    for shelf in all_shelves {
+        let lower = shelf.title.to_ascii_lowercase();
+        if (lower == "songs" || lower == "top songs") && top_songs.is_empty() {
+            top_songs = shelf.items;
+        } else {
+            shelves.push(shelf);
+        }
+    }
+
+    ArtistPageResult {
+        browse_id: browse_id.to_string(),
+        name,
+        avatar_url,
+        subscribers,
+        monthly_listeners,
+        description,
+        top_songs,
+        shelves,
+    }
 }
 
 fn extract_last_thumbnail_url(thumbnails: Option<&Value>) -> Option<String> {

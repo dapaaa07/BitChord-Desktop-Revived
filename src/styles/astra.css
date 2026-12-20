@@ -1051,6 +1051,218 @@ input[type="search"] {
   color: var(--secondary);
 }
 
+/* Artist Profile View */
+.artist-page {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.artist-hero {
+  position: relative;
+  border-radius: 20px;
+  overflow: hidden;
+  padding: 40px 24px 32px;
+  background: var(--surface-raised);
+  border: 1px solid var(--card-edge);
+  display: flex;
+  justify-content: center;
+}
+
+.artist-hero-blur {
+  position: absolute;
+  inset: -25%;
+  width: 150%;
+  height: 150%;
+  object-fit: cover;
+  filter: blur(72px) saturate(1.5);
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.artist-hero-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(12, 12, 15, 0.28) 0%, rgba(12, 12, 15, 0.85) 100%);
+  pointer-events: none;
+}
+
+.artist-hero-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  text-align: center;
+}
+
+.artist-hero-avatar {
+  width: 162px;
+  height: 162px;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.5);
+}
+
+.artist-hero-avatar img,
+.artist-hero-avatar .track-art-fallback {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.artist-hero-name {
+  margin: 0;
+  font-size: 32px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: #ffffff;
+}
+
+.artist-hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.artist-action-orb {
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: transform 120ms ease, background 120ms ease;
+}
+
+.artist-action-orb:hover {
+  transform: scale(1.06);
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.artist-action-orb.active {
+  color: var(--nav-accent);
+  border-color: var(--nav-accent);
+  background: rgba(250, 88, 106, 0.22);
+}
+
+.artist-play-orb {
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  border: none;
+  background: #ffffff;
+  color: #0b0b0e;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.36);
+  transition: transform 130ms ease;
+}
+
+.artist-play-orb:hover {
+  transform: scale(1.07);
+}
+
+.artist-top-split {
+  display: grid;
+  grid-template-columns: minmax(250px, 330px) 1fr;
+  gap: 24px;
+  align-items: start;
+}
+
+@media (max-width: 1020px) {
+  .artist-top-split {
+    grid-template-columns: 1fr;
+  }
+}
+
+.latest-release-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px;
+  border-radius: 14px;
+  background: var(--card-fill);
+  border: 1px solid var(--card-edge);
+  cursor: pointer;
+  transition: background 140ms ease;
+}
+
+.latest-release-card:hover {
+  background: var(--row-hover);
+}
+
+.latest-release-art {
+  width: 118px;
+  height: 118px;
+  border-radius: 10px;
+  overflow: hidden;
+  flex-shrink: 0;
+  border: 1px solid var(--card-edge);
+}
+
+.latest-release-art img,
+.latest-release-art .track-art-fallback {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.latest-release-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.latest-release-title {
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.artist-songs-matrix {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px 14px;
+}
+
+@media (max-width: 1160px) {
+  .artist-songs-matrix {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.artist-circle-card.fixed-rail {
+  width: 140px;
+  flex-shrink: 0;
+}
+
+.artist-stats-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 6px;
+}
+
+.artist-stat-pill {
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--card-edge);
+  background: var(--card-inset);
+  color: var(--secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
 .search-pill-box:focus-within {
   border-color: var(--liquid-border);
   color: var(--fg);

@@ -249,3 +249,19 @@ export const MoodFocusIcon: Component<IconProps> = (p) => (
     <circle cx="50" cy="50" r="10" />
   </svg>
 );
+
+export const StarIcon: Component<IconProps & { filled?: boolean }> = (p) => (
+  <svg width={p.size ?? 17} height={p.size ?? 17} viewBox="0 0 24 24" fill={p.filled ? "currentColor" : "none"} stroke="currentColor" stroke-width="2" stroke-linejoin="round" class={p.class}>
+    <polygon points="12 2.8 14.9 8.7 21.4 9.6 16.7 14.2 17.8 20.7 12 17.6 6.2 20.7 7.3 14.2 2.6 9.6 9.1 8.7 12 2.8" />
+  </svg>
+);
+
+export const ShuffleIcon: Component<IconProps> = (p) => (
+  <svg width={p.size ?? 17} height={p.size ?? 17} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class={p.class}>
+    <polyline points="16 3 21 3 21 8" />
+    <line x1="4" y1="20" x2="21" y2="3" />
+    <polyline points="21 16 21 21 16 21" />
+    <line x1="15" y1="15" x2="21" y2="21" />
+    <line x1="4" y1="4" x2="9" y2="9" />
+  </svg>
+);

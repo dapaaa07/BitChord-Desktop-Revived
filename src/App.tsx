@@ -28,8 +28,10 @@ import {
   RefreshIcon,
   SearchIcon,
   SettingsIcon,
+  ShuffleIcon,
   SlidersIcon,
   SpotifyIcon,
+  StarIcon,
   VolumeIcon,
 } from "./components/Icons";
 import { LyricsView } from "./components/LyricsView";
@@ -42,6 +44,7 @@ import {
 import { TrackArt } from "./components/TrackArt";
 import { formatMs } from "./lib/artwork";
 import {
+  type ArtistPageResult,
   type AudioDeviceInfo,
   type AudioOutputMode,
   type AudioPipelineState,
@@ -74,6 +77,7 @@ import {
   setWindowTheme,
   ytBrowseCategoryTracks,
   ytCompleteSignin,
+  ytGetArtistPage,
   ytGetHomeShelves,
   ytGetMoodsAndGenres,
   ytGetSearchSuggestions,
@@ -90,6 +94,7 @@ type NavPage =
   | "home"
   | "explore"
   | "search"
+  | "artist"
   | "radio"
   | "library"
   | "history"
@@ -237,6 +242,20 @@ function loadInitialSearchQueries(): string[] {
   }
 }
 
+interface SubscribedArtist {
+  browseId: string;
+  name: string;
+  avatarUrl: string | null;
+}
+
+function loadInitialSubscribedArtists(): SubscribedArtist[] {
+  try {
+    return JSON.parse(localStorage.getItem("bitchord_subscribed_artists") || "[]");
+  } catch {
+    return [];
+  }
+}
+
 export function App() {
   // Navigation & Theme
   const [page, setPage] = createSignal<NavPage>("home");
@@ -301,6 +320,11 @@ export function App() {
     items: [],
   });
   const [suggestionsLoading, setSuggestionsLoading] = createSignal(false);
+  const [artistData, setArtistData] = createSignal<ArtistPageResult | null>(null);
+  const [artistLoading, setArtistLoading] = createSignal(false);
+  const [subscribedArtists, setSubscribedArtists] = createSignal<SubscribedArtist[]>(
+    loadInitialSubscribedArtists()
+  );
   const [historyTracks, setHistoryTracks] = createSignal<SearchTrackResult[]>(
     loadInitialHistory()
   );
@@ -506,6 +530,62 @@ export function App() {
     }
   };
 
+  const toggleArtistSubscription = (artist: SubscribedArtist) => {
+    const exists = subscribedArtists().some((a) => a.browseId === artist.browseId);
+    const next = exists
+      ? subscribedArtists().filter((a) => a.browseId !== artist.browseId)
+      : [artist, ...subscribedArtists()];
+    setSubscribedArtists(next);
+    localStorage.setItem("bitchord_subscribed_artists", JSON.stringify(next));
+  };
+
+  const openArtistPage = async (
+    browseId?: string | null,
+    fallbackName?: string,
+    fallbackAvatar?: string | null
+  ) => {
+    setSearchFocused(false);
+    navigate("artist");
+    setArtistLoading(true);
+    setArtistData({
+      browseId: browseId || "",
+      name: fallbackName || "Artist",
+      avatarUrl: fallbackAvatar ?? null,
+      subscribers: null,
+      monthlyListeners: null,
+      description: null,
+      topSongs: [],
+      shelves: [],
+    });
+
+    try {
+      if (browseId) {
+        const res = await ytGetArtistPage(browseId);
+        setArtistData({
+          ...res,
+          name: res.name !== "Artist" ? res.name : fallbackName || res.name,
+          avatarUrl: res.avatarUrl || fallbackAvatar || null,
+        });
+      } else if (fallbackName) {
+        const hits = await ytSearchSongs(fallbackName, "all");
+        setArtistData({
+          browseId: "",
+          name: fallbackName,
+          avatarUrl: fallbackAvatar ?? hits[0]?.thumbnailUrl ?? null,
+          subscribers: null,
+          monthlyListeners: null,
+          description: null,
+          topSongs: hits.filter((h) => Boolean(h.videoId)).slice(0, 9),
+          shelves: [],
+        });
+      }
+    } catch (e) {
+      setStatusError(String(e));
+    } finally {
+      setArtistLoading(false);
+    }
+  };
+
   const openSearchItem = async (item: SearchTrackResult) => {
     saveSearchQueryHistory(item.title);
     setSearchFocused(false);
@@ -513,18 +593,7 @@ export function App() {
       item.kind === "artist" ||
       (!item.videoId && item.browseId && item.browseId.startsWith("UC"))
     ) {
-      setActiveCategoryTitle(item.title);
-      setSearchLoading(true);
-      try {
-        const list = item.browseId
-          ? await ytBrowseCategoryTracks(item.browseId, null, item.title)
-          : await ytSearchSongs(item.title, "all");
-        setSearchResults(list);
-      } catch (e) {
-        setStatusError(String(e));
-      } finally {
-        setSearchLoading(false);
-      }
+      await openArtistPage(item.browseId, item.title, item.thumbnailUrl);
       return;
     }
     await playTrack(item);
@@ -1045,6 +1114,8 @@ export function App() {
         return "New";
       case "search":
         return "Search";
+      case "artist":
+        return artistData()?.name || "Artist";
       case "radio":
         return "Radio";
       case "library":
@@ -1728,6 +1799,250 @@ export function App() {
               })()}
             </Show>
 
+            {/* ARTIST DETAIL PAGE (BitChord Original Editorial Artist View) */}
+            <Show when={page() === "artist"}>
+              {(() => {
+                const art = () => artistData();
+                const isSubscribed = () =>
+                  Boolean(art()?.browseId) &&
+                  subscribedArtists().some((a) => a.browseId === art()!.browseId);
+                const latestRelease = () => {
+                  const shelves = art()?.shelves ?? [];
+                  const singles = shelves.find((s) =>
+                    s.title.toLowerCase().includes("single")
+                  );
+                  const albums = shelves.find((s) =>
+                    s.title.toLowerCase().includes("album")
+                  );
+                  return singles?.items[0] ?? albums?.items[0] ?? null;
+                };
+                const isSimilarArtistsShelf = (title: string) => {
+                  const l = title.toLowerCase();
+                  return l.includes("fans might also") || l.includes("similar artist");
+                };
+                const playArtistTop = (shuffle = false) => {
+                  const songs = art()?.topSongs ?? [];
+                  if (songs.length === 0) return;
+                  const ordered = shuffle
+                    ? [...songs].sort(() => Math.random() - 0.5)
+                    : songs;
+                  setQueue(ordered.slice(1));
+                  void playTrack(ordered[0], { keepQueue: ordered.length > 1 });
+                };
+
+                return (
+                  <div class="artist-page">
+                    {/* Blurred Backdrop Halo + Centered Hero */}
+                    <div class="artist-hero">
+                      <Show when={art()?.avatarUrl}>
+                        <img
+                          class="artist-hero-blur"
+                          src={art()!.avatarUrl!}
+                          alt=""
+                          referrerPolicy="no-referrer"
+                        />
+                      </Show>
+                      <div class="artist-hero-scrim" />
+
+                      <div class="artist-hero-inner">
+                        <div class="artist-hero-avatar">
+                          <TrackArt
+                            url={art()?.avatarUrl}
+                            videoId={art()?.browseId}
+                            title={art()?.name ?? "A"}
+                            size={360}
+                            loading="eager"
+                          />
+                        </div>
+                        <h2 class="artist-hero-name">{art()?.name ?? "Artist"}</h2>
+
+                        <div class="artist-hero-actions">
+                          <button
+                            type="button"
+                            classList={{ "artist-action-orb": true, active: isSubscribed() }}
+                            title={isSubscribed() ? "Subscribed Artist" : "Add to Subscriptions"}
+                            onClick={() => {
+                              const cur = art();
+                              if (!cur) return;
+                              toggleArtistSubscription({
+                                browseId: cur.browseId || `name:${cur.name}`,
+                                name: cur.name,
+                                avatarUrl: cur.avatarUrl,
+                              });
+                            }}
+                          >
+                            <StarIcon size={17} filled={isSubscribed()} />
+                          </button>
+                          <button
+                            type="button"
+                            class="artist-play-orb"
+                            title="Play Top Songs"
+                            onClick={() => playArtistTop(false)}
+                          >
+                            <PlayIcon size={20} />
+                          </button>
+                          <button
+                            type="button"
+                            class="artist-action-orb"
+                            title="Shuffle Artist Songs"
+                            onClick={() => playArtistTop(true)}
+                          >
+                            <ShuffleIcon size={17} />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <Show when={artistLoading() && (art()?.topSongs.length ?? 0) === 0}>
+                      <div class="astra-card">
+                        <div class="spinner" />
+                        <p class="secondary" style={{ "text-align": "center", margin: 0 }}>
+                          Loading artist catalog...
+                        </p>
+                      </div>
+                    </Show>
+
+                    {/* Latest Release + 3x3 Top Songs Hero Row */}
+                    <Show when={latestRelease() || (art()?.topSongs.length ?? 0) > 0}>
+                      <div class="artist-top-split">
+                        <Show when={latestRelease()}>
+                          <div class="artist-latest-col">
+                            <h3 class="search-sec-title">Latest Release</h3>
+                            <div
+                              class="latest-release-card"
+                              onClick={() => void openSearchItem(latestRelease()!)}
+                            >
+                              <div class="latest-release-art">
+                                <TrackArt
+                                  url={latestRelease()!.thumbnailUrl}
+                                  videoId={latestRelease()!.videoId}
+                                  title={latestRelease()!.title}
+                                  size={360}
+                                />
+                              </div>
+                              <div class="latest-release-meta">
+                                <span class="row-sub">
+                                  {latestRelease()!.subtitle || "Release"}
+                                </span>
+                                <div class="latest-release-title">
+                                  {latestRelease()!.title}
+                                </div>
+                                <span class="row-sub">{latestRelease()!.artist}</span>
+                              </div>
+                            </div>
+                          </div>
+                        </Show>
+
+                        <Show when={(art()?.topSongs.length ?? 0) > 0}>
+                          <div class="artist-songs-col">
+                            <h3 class="search-sec-title">Top Songs</h3>
+                            <div class="artist-songs-matrix">
+                              <For each={(art()?.topSongs ?? []).slice(0, 9)}>
+                                {(song) => (
+                                  <div
+                                    classList={{
+                                      "matrix-song-row": true,
+                                      active:
+                                        Boolean(song.videoId) &&
+                                        currentTrack()?.videoId === song.videoId,
+                                    }}
+                                    onClick={() => void openSearchItem(song)}
+                                  >
+                                    <TrackArt
+                                      class="row-thumb"
+                                      url={song.thumbnailUrl}
+                                      videoId={song.videoId}
+                                      title={song.title}
+                                      size={120}
+                                    />
+                                    <div class="row-text">
+                                      <div class="row-title">{song.title}</div>
+                                      <div class="row-sub">
+                                        {song.subtitle || song.artist}
+                                      </div>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      class="matrix-more-btn"
+                                      title="Add to Queue"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        addToQueue(song);
+                                      }}
+                                    >
+                                      ···
+                                    </button>
+                                  </div>
+                                )}
+                              </For>
+                            </div>
+                          </div>
+                        </Show>
+                      </div>
+                    </Show>
+
+                    {/* Albums, Singles & EPs, Music Videos, Live Performances, Featured on, Playlists, Similar Artists */}
+                    <For each={art()?.shelves ?? []}>
+                      {(shelf) => {
+                        if (isSimilarArtistsShelf(shelf.title)) {
+                          return (
+                            <section class="shelf-section">
+                              <div class="shelf-header">
+                                <h3>Similar Artists</h3>
+                              </div>
+                              <div class="shelf-row">
+                                <For each={shelf.items}>
+                                  {(sim) => (
+                                    <div
+                                      class="artist-circle-card fixed-rail"
+                                      onClick={() =>
+                                        void openArtistPage(
+                                          sim.browseId,
+                                          sim.title,
+                                          sim.thumbnailUrl
+                                        )
+                                      }
+                                    >
+                                      <div class="artist-circle-art">
+                                        <TrackArt
+                                          url={sim.thumbnailUrl}
+                                          videoId={sim.videoId || sim.browseId}
+                                          title={sim.title}
+                                          size={240}
+                                        />
+                                      </div>
+                                      <div class="artist-circle-name">{sim.title}</div>
+                                    </div>
+                                  )}
+                                </For>
+                              </div>
+                            </section>
+                          );
+                        }
+                        return renderShelfRow(shelf);
+                      }}
+                    </For>
+
+                    {/* Subscribers & Monthly Listeners Badges */}
+                    <Show when={art()?.subscribers || art()?.monthlyListeners}>
+                      <div class="artist-stats-badges">
+                        <Show when={art()?.subscribers}>
+                          <span class="artist-stat-pill">
+                            {art()!.subscribers} subscribers
+                          </span>
+                        </Show>
+                        <Show when={art()?.monthlyListeners}>
+                          <span class="artist-stat-pill">
+                            {art()!.monthlyListeners}
+                          </span>
+                        </Show>
+                      </div>
+                    </Show>
+                  </div>
+                );
+              })()}
+            </Show>
+
             {/* NEW / EXPLORE VIEW */}
             <Show when={page() === "explore"}>
               <div class="home-hero">
@@ -2136,14 +2451,41 @@ export function App() {
 
                     {/* Subscriptions Tab */}
                     <Show when={libraryTab() === "subscriptions"}>
-                      <div class="astra-card">
-                        <h3>Subscriptions</h3>
-                        <p class="secondary" style={{ margin: 0 }}>
-                          {ytSignedIn()
-                            ? "Search or play an artist to explore their channel tracks."
-                            : "Sign in to your Google account below to view your YouTube Music subscriptions."}
-                        </p>
-                      </div>
+                      <Show
+                        when={subscribedArtists().length > 0}
+                        fallback={
+                          <div class="astra-card">
+                            <h3>Subscriptions</h3>
+                            <p class="secondary" style={{ margin: 0 }}>
+                              Open any artist page and click the star icon to follow artists here.
+                            </p>
+                          </div>
+                        }
+                      >
+                        <div class="artist-circle-grid">
+                          <For each={subscribedArtists()}>
+                            {(sub) => (
+                              <div
+                                class="artist-circle-card"
+                                onClick={() =>
+                                  void openArtistPage(sub.browseId, sub.name, sub.avatarUrl)
+                                }
+                              >
+                                <div class="artist-circle-art">
+                                  <TrackArt
+                                    url={sub.avatarUrl}
+                                    videoId={sub.browseId}
+                                    title={sub.name}
+                                    size={240}
+                                  />
+                                </div>
+                                <div class="artist-circle-name">{sub.name}</div>
+                                <div class="artist-circle-sub">Artist</div>
+                              </div>
+                            )}
+                          </For>
+                        </div>
+                      </Show>
                     </Show>
 
                     {/* Google Sign-In CTA Footer matching BitChord Original */}

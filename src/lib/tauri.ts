@@ -110,6 +110,17 @@ export interface SearchSuggestionsResult {
   items: SearchTrackResult[];
 }
 
+export interface ArtistPageResult {
+  browseId: string;
+  name: string;
+  avatarUrl: string | null;
+  subscribers: string | null;
+  monthlyListeners: string | null;
+  description: string | null;
+  topSongs: SearchTrackResult[];
+  shelves: HomeShelf[];
+}
+
 export interface LyricLine {
   timeMs: number;
   text: string;
@@ -273,6 +284,9 @@ export const ytGetHomeShelves = (browseId?: string) =>
 
 export const ytGetUpNext = (videoId: string) =>
   invoke<SearchTrackResult[]>("yt_get_up_next", { videoId });
+
+export const ytGetArtistPage = (browseId: string) =>
+  invoke<ArtistPageResult>("yt_get_artist_page", { browseId });
 
 export const ytGetMoodsAndGenres = () =>
   invoke<MoodGenreSection[]>("yt_get_moods_and_genres");
