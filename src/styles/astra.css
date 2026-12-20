@@ -1029,12 +1029,12 @@ input[type="search"] {
 
 .floating-player-dock {
   pointer-events: auto;
-  height: 70px;
+  min-height: 72px;
   display: grid;
   grid-template-columns: 1.15fr 1.5fr 1fr;
   align-items: center;
   gap: 16px;
-  padding: 8px 16px;
+  padding: 9px 16px;
   border-radius: 16px;
   background: var(--floating-player-surface);
   border: 1px solid var(--bar-edge);
@@ -1094,6 +1094,9 @@ input[type="search"] {
 .dock-error-banner {
   font-size: 11px;
   color: var(--destructive);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .dock-center {

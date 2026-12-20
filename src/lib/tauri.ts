@@ -98,11 +98,11 @@ export interface LyricsResult {
 }
 
 export type PlayerClientProfile =
-  | "AUTO"
-  | "VISIONOS"
-  | "WEB_REMIX"
-  | "ANDROID_VR"
-  | "IOS";
+  | "auto"
+  | "vision_os"
+  | "web_remix"
+  | "android_vr"
+  | "ios";
 
 export interface StreamFormatInfo {
   itag: number;

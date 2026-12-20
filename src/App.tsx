@@ -226,7 +226,7 @@ export function App() {
   const [ytSignedIn, setYtSignedIn] = createSignal(false);
   const [ytSigninAwaiting, setYtSigninAwaiting] = createSignal(false);
   const [clientProfile, setClientProfile] =
-    createSignal<PlayerClientProfile>("AUTO");
+    createSignal<PlayerClientProfile>("auto");
   const [usePoToken, setUsePoToken] = createSignal(false);
 
   let prevWasPlaying = false;
@@ -539,7 +539,7 @@ export function App() {
           const active = currentTrack();
           const res = resolvedPlayback();
           if (
-            clientProfile() === "AUTO" &&
+            clientProfile() === "auto" &&
             res?.player.clientUsed === "VISIONOS" &&
             active &&
             retriedWebRemixForVideoId !== active.videoId &&
@@ -550,7 +550,7 @@ export function App() {
               setResolvingTrack(true);
               const fallbackRes = await ytResolveAndProxy(
                 active.videoId,
-                "WEB_REMIX",
+                "web_remix",
                 true
               );
               setResolvedPlayback(fallbackRes);
@@ -1356,21 +1356,21 @@ export function App() {
                     <For
                       each={
                         [
-                          "AUTO",
-                          "VISIONOS",
-                          "WEB_REMIX",
-                          "ANDROID_VR",
-                          "IOS",
-                        ] as PlayerClientProfile[]
+                          ["auto", "AUTO (Smart)"],
+                          ["vision_os", "VISIONOS"],
+                          ["web_remix", "WEB_REMIX"],
+                          ["android_vr", "ANDROID_VR"],
+                          ["ios", "IOS"],
+                        ] as [PlayerClientProfile, string][]
                       }
                     >
-                      {(p) => (
+                      {([p, label]) => (
                         <button
                           type="button"
                           classList={{ chip: true, active: clientProfile() === p }}
                           onClick={() => setClientProfile(p)}
                         >
-                          {p}
+                          {label}
                         </button>
                       )}
                     </For>
@@ -1557,7 +1557,9 @@ export function App() {
                     : currentTrack()?.artist ?? "Select any track to start listening"}
                 </div>
                 <Show when={statusError()}>
-                  <div class="dock-error-banner">{statusError()}</div>
+                  <div class="dock-error-banner" title={statusError()}>
+                    {statusError()}
+                  </div>
                 </Show>
               </div>
             </div>
