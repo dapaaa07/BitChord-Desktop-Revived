@@ -10,6 +10,7 @@ pub use botguard::{
 pub use cipher::{CipherError, EjsCipherSolver};
 pub use client::{
     HomeShelf, InnerTubeClient, InnerTubeError, MoodGenreSection, MoodGenreTile,
-    PlayerClientProfile, PlayerResolveResult, SearchFilter, SearchTrackResult, StreamFormatInfo,
+    PlayerClientProfile, PlayerResolveResult, SearchFilter, SearchSuggestionsResult,
+    SearchTrackResult, StreamFormatInfo,
 };
 pub use lyrics::{fetch_lrclib_lyrics, LyricLine, LyricsError, LyricsResult};

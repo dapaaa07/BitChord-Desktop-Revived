@@ -8,7 +8,7 @@ use bitchord_core::{
 use bitchord_innertube::{
     client::extract_sapisid, fetch_lrclib_lyrics, BotGuardBridge, HomeShelf, InnerTubeClient,
     LyricsResult, MoodGenreSection, PlayerClientProfile, PlayerResolveResult, PoTokenPair,
-    SearchFilter, SearchTrackResult,
+    SearchFilter, SearchSuggestionsResult, SearchTrackResult,
 };
 use serde::Serialize;
 use std::{path::PathBuf, sync::Arc, time::Duration};
@@ -367,6 +367,20 @@ async fn yt_search_songs(
 }
 
 #[tauri::command]
+async fn yt_get_search_suggestions(
+    state: State<'_, AppState>,
+    input: String,
+) -> Result<SearchSuggestionsResult, String> {
+    let vd = ensure_visitor_data(&state, false).await.ok();
+    let cookie = state.youtube_cookie.read().await.clone();
+    state
+        .innertube
+        .get_search_suggestions(&input, vd.as_deref(), cookie.as_deref())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn yt_get_home_shelves(
     state: State<'_, AppState>,
     browse_id: Option<String>,
@@ -705,6 +719,7 @@ pub fn run() {
             yt_complete_signin,
             yt_signout,
             yt_search_songs,
+            yt_get_search_suggestions,
             yt_get_home_shelves,
             yt_get_up_next,
             yt_get_moods_and_genres,

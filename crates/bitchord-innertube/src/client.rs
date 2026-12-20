@@ -159,6 +159,13 @@ pub struct MoodGenreSection {
     pub items: Vec<MoodGenreTile>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchSuggestionsResult {
+    pub queries: Vec<String>,
+    pub items: Vec<SearchTrackResult>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StreamFormatInfo {
@@ -482,6 +489,45 @@ impl InnerTubeClient {
         collect_youtube_video_items(&val, &mut out);
         out.truncate(15);
         Ok(out)
+    }
+
+    /// Fetches live YouTube Music autocomplete text suggestions & direct entity shortcuts
+    /// (`music/get_search_suggestions`).
+    pub async fn get_search_suggestions(
+        &self,
+        input: &str,
+        visitor_data: Option<&str>,
+        cookie: Option<&str>,
+    ) -> Result<SearchSuggestionsResult, InnerTubeError> {
+        let payload = json!({
+            "context": Self::build_web_remix_context(visitor_data),
+            "input": input
+        });
+        let headers = Self::build_web_remix_headers(visitor_data, cookie);
+
+        let resp = self
+            .http
+            .post(format!("{MUSIC_BASE}/music/get_search_suggestions?prettyPrint=false"))
+            .headers(headers)
+            .json(&payload)
+            .send()
+            .await?;
+
+        let status = resp.status();
+        let text = resp.text().await?;
+        if !status.is_success() {
+            return Err(InnerTubeError::Status {
+                status: status.as_u16(),
+                body: text,
+            });
+        }
+
+        let val: Value = serde_json::from_str(&text)?;
+        let mut res = SearchSuggestionsResult::default();
+        collect_search_suggestions(&val, &mut res);
+        res.queries.truncate(7);
+        res.items.truncate(6);
+        Ok(res)
     }
 
     /// Fetches Home or Explore shelves (`FEmusic_home` / `FEmusic_explore`) from YouTube Music.
@@ -1626,6 +1672,39 @@ fn extract_last_thumbnail_url(thumbnails: Option<&Value>) -> Option<String> {
     }
 }
 
+fn collect_search_suggestions(val: &Value, out: &mut SearchSuggestionsResult) {
+    match val {
+        Value::Object(map) => {
+            if let Some(sug) = map.get("searchSuggestionRenderer") {
+                if let Some(runs) = sug.pointer("/suggestion/runs").and_then(|v| v.as_array()) {
+                    let q: String = runs
+                        .iter()
+                        .filter_map(|r| r.get("text").and_then(|t| t.as_str()))
+                        .collect();
+                    let trimmed = q.trim().to_string();
+                    if !trimmed.is_empty() && !out.queries.iter().any(|x| x.eq_ignore_ascii_case(&trimmed)) {
+                        out.queries.push(trimmed);
+                    }
+                }
+            }
+            if let Some(item_renderer) = map.get("musicResponsiveListItemRenderer") {
+                if let Some(item) = parse_music_list_item_with_filter(item_renderer, SearchFilter::All) {
+                    push_unique_search_item(&mut out.items, item);
+                }
+            }
+            for v in map.values() {
+                collect_search_suggestions(v, out);
+            }
+        }
+        Value::Array(arr) => {
+            for v in arr {
+                collect_search_suggestions(v, out);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn collect_mood_genre_sections(val: &Value, out: &mut Vec<MoodGenreSection>) {
     match val {
         Value::Object(map) => {
@@ -1861,6 +1940,34 @@ mod tests {
         assert_eq!(mood_sections[0].title, "Moods & moments");
         assert_eq!(mood_sections[0].items[0].title, "Chill");
         assert!(mood_sections[0].items[0].color_hex.starts_with('#'));
+
+        let sug_sample = json!({
+            "contents": [{
+                "searchSuggestionsSectionRenderer": {
+                    "contents": [
+                        {
+                            "searchSuggestionRenderer": {
+                                "suggestion": { "runs": [{ "text": "the jeb", "bold": true }, { "text": "logs" }] }
+                            }
+                        },
+                        {
+                            "musicResponsiveListItemRenderer": {
+                                "navigationEndpoint": { "browseEndpoint": { "browseId": "UC123456" } },
+                                "flexColumns": [
+                                    { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "The Jeblogs" }] } } },
+                                    { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Artist" }] } } }
+                                ]
+                            }
+                        }
+                    ]
+                }
+            }]
+        });
+        let mut sug_res = SearchSuggestionsResult::default();
+        collect_search_suggestions(&sug_sample, &mut sug_res);
+        assert_eq!(sug_res.queries, vec!["the jeblogs"]);
+        assert_eq!(sug_res.items.len(), 1);
+        assert_eq!(sug_res.items[0].kind.as_deref(), Some("artist"));
     }
 
     #[tokio::test]

@@ -105,6 +105,11 @@ export interface MoodGenreSection {
   items: MoodGenreTile[];
 }
 
+export interface SearchSuggestionsResult {
+  queries: string[];
+  items: SearchTrackResult[];
+}
+
 export interface LyricLine {
   timeMs: number;
   text: string;
@@ -259,6 +264,9 @@ export const ytSignout = () => invoke<YtSessionStatus>("yt_signout");
 
 export const ytSearchSongs = (query: string, filter: SearchFilter = "all") =>
   invoke<SearchTrackResult[]>("yt_search_songs", { query, filter });
+
+export const ytGetSearchSuggestions = (input: string) =>
+  invoke<SearchSuggestionsResult>("yt_get_search_suggestions", { input });
 
 export const ytGetHomeShelves = (browseId?: string) =>
   invoke<HomeShelf[]>("yt_get_home_shelves", { browseId: browseId ?? null });

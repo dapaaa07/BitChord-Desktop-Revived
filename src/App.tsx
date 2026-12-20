@@ -53,6 +53,7 @@ import {
   type MoodGenreTile,
   type PlayerClientProfile,
   type SearchFilter,
+  type SearchSuggestionsResult,
   type SearchTrackResult,
   type TrackProbeResult,
   type YtResolvedPlayback,
@@ -75,6 +76,7 @@ import {
   ytCompleteSignin,
   ytGetHomeShelves,
   ytGetMoodsAndGenres,
+  ytGetSearchSuggestions,
   ytGetUpNext,
   ytOpenSignin,
   ytResolveAndProxy,
@@ -227,6 +229,14 @@ function loadInitialStats(): ListenStats {
   return { totalSecs: 0, totalPlays: 0, artists: {}, songs: {} };
 }
 
+function loadInitialSearchQueries(): string[] {
+  try {
+    return JSON.parse(localStorage.getItem("bitchord_search_queries") || "[]");
+  } catch {
+    return [];
+  }
+}
+
 export function App() {
   // Navigation & Theme
   const [page, setPage] = createSignal<NavPage>("home");
@@ -282,6 +292,15 @@ export function App() {
   const [searchFilter, setSearchFilter] = createSignal<SearchFilter>("all");
   const [searchResults, setSearchResults] = createSignal<SearchTrackResult[]>([]);
   const [searchLoading, setSearchLoading] = createSignal(false);
+  const [searchFocused, setSearchFocused] = createSignal(false);
+  const [searchQueryHistory, setSearchQueryHistory] = createSignal<string[]>(
+    loadInitialSearchQueries()
+  );
+  const [liveSuggestions, setLiveSuggestions] = createSignal<SearchSuggestionsResult>({
+    queries: [],
+    items: [],
+  });
+  const [suggestionsLoading, setSuggestionsLoading] = createSignal(false);
   const [historyTracks, setHistoryTracks] = createSignal<SearchTrackResult[]>(
     loadInitialHistory()
   );
@@ -329,6 +348,64 @@ export function App() {
   let manualStopLock = false;
   let advancingAuto = false;
   let retriedWebRemixForVideoId: string | null = null;
+  let suggestionTimer: number | undefined;
+  let suggestionReqSeq = 0;
+
+  const saveSearchQueryHistory = (q: string) => {
+    const clean = q.trim();
+    if (!clean) return;
+    const next = [
+      clean,
+      ...searchQueryHistory().filter((item) => item.toLowerCase() !== clean.toLowerCase()),
+    ].slice(0, 15);
+    setSearchQueryHistory(next);
+    localStorage.setItem("bitchord_search_queries", JSON.stringify(next));
+  };
+
+  const removeSearchQueryHistory = (q: string) => {
+    const next = searchQueryHistory().filter(
+      (item) => item.toLowerCase() !== q.toLowerCase()
+    );
+    setSearchQueryHistory(next);
+    localStorage.setItem("bitchord_search_queries", JSON.stringify(next));
+  };
+
+  const handleSearchInput = (val: string) => {
+    setSearchQuery(val);
+    setSearchFocused(true);
+    if (!val.trim() && !activeCategoryTitle()) {
+      setSearchResults([]);
+    }
+    if (suggestionTimer !== undefined) {
+      window.clearTimeout(suggestionTimer);
+    }
+    const trimmed = val.trim();
+    if (!trimmed) {
+      suggestionReqSeq += 1;
+      setSuggestionsLoading(false);
+      setLiveSuggestions({ queries: [], items: [] });
+      return;
+    }
+    // Debounce 260ms before requesting live suggestions from YouTube Music
+    setSuggestionsLoading(true);
+    suggestionTimer = window.setTimeout(async () => {
+      const mySeq = ++suggestionReqSeq;
+      try {
+        const res = await ytGetSearchSuggestions(trimmed);
+        if (mySeq === suggestionReqSeq) {
+          setLiveSuggestions(res);
+        }
+      } catch {
+        if (mySeq === suggestionReqSeq) {
+          setLiveSuggestions({ queries: [], items: [] });
+        }
+      } finally {
+        if (mySeq === suggestionReqSeq) {
+          setSuggestionsLoading(false);
+        }
+      }
+    }, 260);
+  };
 
   const navigate = (next: NavPage) => {
     if (next === page()) return;
@@ -414,6 +491,8 @@ export function App() {
       setActiveCategoryTitle(null);
       return;
     }
+    saveSearchQueryHistory(q);
+    setSearchFocused(false);
     const activeFilter = filterOverride ?? searchFilter();
     setActiveCategoryTitle(null);
     setSearchLoading(true);
@@ -428,6 +507,8 @@ export function App() {
   };
 
   const openSearchItem = async (item: SearchTrackResult) => {
+    saveSearchQueryHistory(item.title);
+    setSearchFocused(false);
     if (
       item.kind === "artist" ||
       (!item.videoId && item.browseId && item.browseId.startsWith("UC"))
@@ -951,6 +1032,7 @@ export function App() {
     window.addEventListener("keydown", onKeyDown);
     onCleanup(() => {
       window.clearInterval(timer);
+      if (suggestionTimer !== undefined) window.clearTimeout(suggestionTimer);
       window.removeEventListener("keydown", onKeyDown);
     });
   });
@@ -2219,6 +2301,26 @@ export function App() {
                   };
                 };
 
+                const matchingQueryHistory = () => {
+                  const q = searchQuery().trim().toLowerCase();
+                  if (!q) return searchQueryHistory().slice(0, 8);
+                  return searchQueryHistory()
+                    .filter((h) => h.toLowerCase().includes(q))
+                    .slice(0, 5);
+                };
+
+                const showSuggestionPopover = () => {
+                  if (!searchFocused()) return false;
+                  const q = searchQuery().trim();
+                  if (!q) return matchingQueryHistory().length > 0;
+                  return (
+                    matchingQueryHistory().length > 0 ||
+                    liveSuggestions().queries.length > 0 ||
+                    liveSuggestions().items.length > 0 ||
+                    suggestionsLoading()
+                  );
+                };
+
                 return (
                   <div class="search-browse-page">
                     <form
@@ -2228,33 +2330,157 @@ export function App() {
                         void runSearch();
                       }}
                     >
-                      <div class="search-pill-box">
-                        <SearchIcon size={16} />
-                        <input
-                          type="text"
-                          value={searchQuery()}
-                          onInput={(e) => {
-                            const val = e.currentTarget.value;
-                            setSearchQuery(val);
-                            if (!val.trim() && !activeCategoryTitle()) {
-                              setSearchResults([]);
-                            }
-                          }}
-                          placeholder="Artists, Songs, Lyrics, and More"
-                        />
-                        <Show when={searchQuery().trim() || showResultsList()}>
-                          <button
-                            type="button"
-                            class="search-clear-btn"
-                            onClick={() => {
-                              setSearchQuery("");
-                              setSearchResults([]);
-                              setActiveCategoryTitle(null);
-                              setSearchFilter("all");
+                      <div class="search-input-anchor">
+                        <div class="search-pill-box">
+                          <SearchIcon size={16} />
+                          <input
+                            type="text"
+                            value={searchQuery()}
+                            onFocus={() => setSearchFocused(true)}
+                            onBlur={() => setSearchFocused(false)}
+                            onInput={(e) => handleSearchInput(e.currentTarget.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Escape") {
+                                setSearchFocused(false);
+                              }
                             }}
-                          >
-                            Clear
-                          </button>
+                            placeholder="Artists, Songs, Lyrics, and More"
+                          />
+                          <Show when={searchQuery().trim() || showResultsList()}>
+                            <button
+                              type="button"
+                              class="search-clear-btn"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => {
+                                handleSearchInput("");
+                                setSearchResults([]);
+                                setActiveCategoryTitle(null);
+                                setSearchFilter("all");
+                              }}
+                            >
+                              Clear
+                            </button>
+                          </Show>
+                        </div>
+
+                        <Show when={showSuggestionPopover()}>
+                          <div class="search-suggestions-popover">
+                            {/* Matching / Empty Recent Search History */}
+                            <Show when={matchingQueryHistory().length > 0}>
+                              <div class="sug-section-head">
+                                <span>Recent searches</span>
+                                <Show when={!searchQuery().trim()}>
+                                  <button
+                                    type="button"
+                                    class="sug-clear-all"
+                                    onMouseDown={(e) => e.preventDefault()}
+                                    onClick={() => {
+                                      setSearchQueryHistory([]);
+                                      localStorage.removeItem("bitchord_search_queries");
+                                    }}
+                                  >
+                                    Clear all
+                                  </button>
+                                </Show>
+                              </div>
+                              <For each={matchingQueryHistory()}>
+                                {(histQ) => (
+                                  <div
+                                    class="sug-row"
+                                    onMouseDown={(e) => e.preventDefault()}
+                                    onClick={() => {
+                                      setSearchQuery(histQ);
+                                      void runSearch();
+                                    }}
+                                  >
+                                    <HistoryIcon size={14} />
+                                    <span class="sug-query-text">{histQ}</span>
+                                    <button
+                                      type="button"
+                                      class="sug-remove-btn"
+                                      title="Remove from search history"
+                                      onMouseDown={(e) => e.preventDefault()}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        removeSearchQueryHistory(histQ);
+                                      }}
+                                    >
+                                      ×
+                                    </button>
+                                  </div>
+                                )}
+                              </For>
+                            </Show>
+
+                            {/* Live Text Autocomplete Suggestions */}
+                            <Show when={searchQuery().trim() && liveSuggestions().queries.length > 0}>
+                              <div class="sug-section-head">
+                                <span>Suggestions</span>
+                              </div>
+                              <For each={liveSuggestions().queries}>
+                                {(sugQ) => (
+                                  <div
+                                    class="sug-row"
+                                    onMouseDown={(e) => e.preventDefault()}
+                                    onClick={() => {
+                                      setSearchQuery(sugQ);
+                                      void runSearch();
+                                    }}
+                                  >
+                                    <SearchIcon size={14} />
+                                    <span class="sug-query-text">{sugQ}</span>
+                                  </div>
+                                )}
+                              </For>
+                            </Show>
+
+                            {/* Direct Entities (Songs, Artists, Albums, Playlists, Videos) */}
+                            <Show when={searchQuery().trim() && liveSuggestions().items.length > 0}>
+                              <div class="sug-section-head">
+                                <span>Jump directly to</span>
+                              </div>
+                              <For each={liveSuggestions().items}>
+                                {(item) => (
+                                  <div
+                                    class="sug-entity-row"
+                                    onMouseDown={(e) => e.preventDefault()}
+                                    onClick={() => void openSearchItem(item)}
+                                  >
+                                    <TrackArt
+                                      class={
+                                        item.kind === "artist"
+                                          ? "row-thumb sug-artist-thumb"
+                                          : "row-thumb"
+                                      }
+                                      url={item.thumbnailUrl}
+                                      videoId={item.videoId}
+                                      title={item.title}
+                                      size={120}
+                                    />
+                                    <div class="row-text">
+                                      <div class="row-title">{item.title}</div>
+                                      <div class="row-sub">
+                                        {item.subtitle || item.artist}
+                                      </div>
+                                    </div>
+                                    <Show when={item.kind}>
+                                      <span class="kind-pill">{item.kind}</span>
+                                    </Show>
+                                  </div>
+                                )}
+                              </For>
+                            </Show>
+
+                            <Show
+                              when={
+                                suggestionsLoading() &&
+                                liveSuggestions().queries.length === 0 &&
+                                liveSuggestions().items.length === 0
+                              }
+                            >
+                              <div class="sug-loading">Finding suggestions...</div>
+                            </Show>
+                          </div>
                         </Show>
                       </div>
 
