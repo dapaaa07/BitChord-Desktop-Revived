@@ -1,0 +1,13 @@
+[package]
+name = "bitchord-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+bitchord-core = { path = "../bitchord-core" }
+cpal.workspace = true
+serde.workspace = true
+symphonia.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
