@@ -18,6 +18,7 @@ import {
   RefreshIcon,
   SearchIcon,
   SettingsIcon,
+  SidebarIcon,
   SlidersIcon,
   VolumeIcon,
 } from "./components/Icons";
@@ -164,9 +165,20 @@ export function App() {
   const [page, setPage] = createSignal<NavPage>("home");
   const [navHistory, setNavHistory] = createSignal<NavPage[]>(["home"]);
   const [navIndex, setNavIndex] = createSignal(0);
+  const [sidebarCollapsed, setSidebarCollapsed] = createSignal(
+    localStorage.getItem("bitchord_sidebar_collapsed") === "1"
+  );
   const [theme, setTheme] = createSignal<AstraTheme>(
     (localStorage.getItem("bitchord_theme") as AstraTheme) || "dark"
   );
+
+  const toggleSidebar = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      localStorage.setItem("bitchord_sidebar_collapsed", next ? "1" : "0");
+      return next;
+    });
+  };
 
   // Side Panel & Fullscreen Now Playing
   const [sidePanelOpen, setSidePanelOpen] = createSignal(true);
@@ -607,6 +619,11 @@ export function App() {
         setQuickSearchOpen(true);
         return;
       }
+      if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "b" || e.key === "\\")) {
+        e.preventDefault();
+        toggleSidebar();
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key === "/") {
         e.preventDefault();
         setShortcutsOpen((v) => !v);
@@ -728,25 +745,33 @@ export function App() {
     audioState().durationMs ?? parseDurationHintMs(currentTrack()?.duration) ?? 0;
 
   return (
-    <div class="astra-shell">
+    <div classList={{ "astra-shell": true, "sidebar-collapsed": sidebarCollapsed() }}>
       {/* Apple Music Visual Astra Left Sidebar */}
       <aside class="astra-sidebar">
         <div class="sidebar-brand">
           <div class="brand-left">
-            <div class="brand-mark">BC</div>
+            <button
+              type="button"
+              class="brand-mark-btn"
+              onClick={toggleSidebar}
+              title={sidebarCollapsed() ? "Expand Sidebar (Ctrl+B)" : "Minimize Sidebar (Ctrl+B)"}
+            >
+              <div class="brand-mark">BC</div>
+            </button>
             <span class="brand-name">BitChord</span>
           </div>
-          <span class="kbd-chip">Rust</span>
+          <span class="kbd-chip brand-chip">Rust</span>
         </div>
 
         <button
           type="button"
           class="sidebar-search-btn"
+          title="Quick Search (Ctrl+K)"
           onClick={() => setQuickSearchOpen(true)}
         >
-          <SearchIcon size={14} />
-          <span>Search</span>
-          <span class="kbd-chip">Ctrl+K</span>
+          <SearchIcon size={15} />
+          <span class="nav-text">Search</span>
+          <span class="kbd-chip nav-text">Ctrl+K</span>
         </button>
 
         <div class="sidebar-scroll">
@@ -755,23 +780,26 @@ export function App() {
             <button
               type="button"
               classList={{ "nav-item": true, active: page() === "home" }}
+              title="Home"
               onClick={() => navigate("home")}
             >
-              <HomeIcon /> Home
+              <HomeIcon /> <span class="nav-text">Home</span>
             </button>
             <button
               type="button"
               classList={{ "nav-item": true, active: page() === "explore" }}
+              title="Explore"
               onClick={() => navigate("explore")}
             >
-              <CompassIcon /> Explore
+              <CompassIcon /> <span class="nav-text">Explore</span>
             </button>
             <button
               type="button"
               classList={{ "nav-item": true, active: page() === "search" }}
+              title="Search"
               onClick={() => navigate("search")}
             >
-              <SearchIcon /> Search
+              <SearchIcon /> <span class="nav-text">Search</span>
             </button>
           </div>
 
@@ -780,16 +808,18 @@ export function App() {
             <button
               type="button"
               classList={{ "nav-item": true, active: page() === "history" }}
+              title="History"
               onClick={() => navigate("history")}
             >
-              <HistoryIcon /> History
+              <HistoryIcon /> <span class="nav-text">History</span>
             </button>
             <button
               type="button"
               classList={{ "nav-item": true, active: page() === "local" }}
+              title="Local Audio"
               onClick={() => navigate("local")}
             >
-              <FolderMusicIcon /> Local Audio
+              <FolderMusicIcon /> <span class="nav-text">Local Audio</span>
             </button>
           </div>
 
@@ -798,51 +828,72 @@ export function App() {
             <button
               type="button"
               classList={{ "nav-item": true, active: page() === "audio" }}
+              title="Audio & DSP"
               onClick={() => navigate("audio")}
             >
-              <SlidersIcon /> Audio &amp; DSP
+              <SlidersIcon /> <span class="nav-text">Audio &amp; DSP</span>
             </button>
             <button
               type="button"
               classList={{ "nav-item": true, active: page() === "settings" }}
+              title="Settings"
               onClick={() => navigate("settings")}
             >
-              <SettingsIcon /> Settings
+              <SettingsIcon /> <span class="nav-text">Settings</span>
             </button>
           </div>
         </div>
 
         <div class="sidebar-footer">
-          <div class="theme-segmented" title="Visual Astra Theme">
-            <button
-              type="button"
-              classList={{ active: theme() === "dark" }}
-              onClick={() => setTheme("dark")}
-            >
-              Dark
-            </button>
-            <button
-              type="button"
-              classList={{ active: theme() === "pitch_black" }}
-              onClick={() => setTheme("pitch_black")}
-            >
-              OLED
-            </button>
-            <button
-              type="button"
-              classList={{ active: theme() === "light" }}
-              onClick={() => setTheme("light")}
-            >
-              Light
-            </button>
-          </div>
+          <Show
+            when={!sidebarCollapsed()}
+            fallback={
+              <button
+                type="button"
+                class="session-pill-btn compact"
+                title={`Theme: ${theme()} (Click to cycle)`}
+                onClick={() =>
+                  setTheme((t) =>
+                    t === "dark" ? "pitch_black" : t === "pitch_black" ? "light" : "dark"
+                  )
+                }
+              >
+                <span>{theme() === "dark" ? "D" : theme() === "pitch_black" ? "O" : "L"}</span>
+              </button>
+            }
+          >
+            <div class="theme-segmented" title="Visual Astra Theme">
+              <button
+                type="button"
+                classList={{ active: theme() === "dark" }}
+                onClick={() => setTheme("dark")}
+              >
+                Dark
+              </button>
+              <button
+                type="button"
+                classList={{ active: theme() === "pitch_black" }}
+                onClick={() => setTheme("pitch_black")}
+              >
+                OLED
+              </button>
+              <button
+                type="button"
+                classList={{ active: theme() === "light" }}
+                onClick={() => setTheme("light")}
+              >
+                Light
+              </button>
+            </div>
+          </Show>
 
           <button
             type="button"
             class="session-pill-btn"
+            title={ytSignedIn() ? "YouTube Signed In" : "Guest Session (Click for Settings)"}
             onClick={() => navigate("settings")}
           >
-            <span>{ytSignedIn() ? "YouTube Signed In" : "Guest Session"}</span>
+            <span class="nav-text">{ytSignedIn() ? "YouTube Signed In" : "Guest Session"}</span>
             <span classList={{ "session-dot": true, online: ytSignedIn() }} />
           </button>
         </div>
@@ -852,6 +903,14 @@ export function App() {
       <div class="astra-workspace">
         <header class="astra-topbar">
           <div class="topbar-left">
+            <button
+              type="button"
+              classList={{ "icon-square-btn": true, active: !sidebarCollapsed() }}
+              onClick={toggleSidebar}
+              title={sidebarCollapsed() ? "Expand Sidebar (Ctrl+B)" : "Minimize Sidebar (Ctrl+B)"}
+            >
+              <SidebarIcon />
+            </button>
             <div class="history-btns">
               <button
                 type="button"

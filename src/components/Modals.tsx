@@ -114,6 +114,7 @@ interface ShortcutsModalProps {
 
 const SHORTCUTS: [string, string][] = [
   ["Ctrl + K", "Open Quick Search"],
+  ["Ctrl + B", "Minimize / Expand Left Sidebar"],
   ["Space", "Play / Pause current track"],
   ["Ctrl + Right", "Skip to Next track in queue"],
   ["Ctrl + Left", "Return to Previous track"],
