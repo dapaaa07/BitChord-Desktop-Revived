@@ -1,11 +1,45 @@
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
+import { FullscreenPlayer, type FullscreenLayoutMode } from "./components/FullscreenPlayer";
 import {
-  AudioDeviceInfo,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CompassIcon,
+  ExpandIcon,
+  FolderMusicIcon,
+  HistoryIcon,
+  HomeIcon,
+  LyricsIcon,
+  NextIcon,
+  PauseIcon,
+  PlayIcon,
+  PlusIcon,
+  PrevIcon,
+  QueueIcon,
+  RefreshIcon,
+  SearchIcon,
+  SettingsIcon,
+  SlidersIcon,
+  VolumeIcon,
+} from "./components/Icons";
+import { LyricsView } from "./components/LyricsView";
+import { QuickSearchModal, ShortcutsModal } from "./components/Modals";
+import { formatMs, highResArtwork } from "./lib/artwork";
+import {
+  type AudioDeviceInfo,
+  type AudioOutputMode,
+  type AudioPipelineState,
+  type DspSettings,
+  type EngineStatus,
+  type HomeShelf,
+  type LyricsResult,
+  type PlayerClientProfile,
+  type SearchTrackResult,
+  type StreamCandidateInput,
+  type TrackProbeResult,
+  type YtResolvedPlayback,
   audioGetDsp,
   audioGetState,
-  AudioOutputMode,
   audioPause,
-  AudioPipelineState,
   audioPlayFile,
   audioPlayUrl,
   audioResume,
@@ -13,963 +47,1601 @@ import {
   audioSetOutputConfig,
   audioStop,
   audioUpdateDsp,
-  DspSettings,
-  EngineStatus,
   getEngineStatus,
-  isTauriRuntime,
   listAudioDevices,
-  PlayerClientProfile,
-  PoTokenPair,
+  lyricsGet,
   probeLocalAudio,
-  registerVideoStream,
-  SearchTrackResult,
-  TrackProbeResult,
+  setWindowTheme,
   ytCompleteSignin,
-  ytMintPoToken,
+  ytGetHomeShelves,
+  ytGetUpNext,
   ytOpenSignin,
   ytResolveAndProxy,
-  YtResolvedPlayback,
   ytSearchSongs,
   ytSessionStatus,
-  YtSessionStatus,
   ytSignout,
 } from "./lib/tauri";
+import "./styles/astra.css";
 
-type TabId = "youtube" | "audio" | "poc" | "home";
+type NavPage =
+  | "home"
+  | "explore"
+  | "search"
+  | "history"
+  | "local"
+  | "audio"
+  | "settings";
 
-const EQ_LABELS = ["31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"];
+type AstraTheme = "dark" | "pitch_black" | "light";
+type SidePanelTab = "queue" | "lyrics";
 
-const EQ_PRESETS: Record<string, { preamp: number; bands: number[] }> = {
-  Flat: { preamp: 0, bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
-  "Bass Boost": { preamp: -2, bands: [6, 5, 3.5, 1.5, 0, 0, 0, 0.5, 1, 1] },
-  Vocal: { preamp: -1, bands: [-2, -1.5, 0, 2, 3.5, 4, 3, 1.5, 0, -1] },
-  Studio: { preamp: -1, bands: [2, 1.5, 0, -0.5, 0, 0.5, 1.5, 2, 2.5, 2] },
-  Electronic: { preamp: -2, bands: [5, 4, 1.5, 0, -1.5, 0.5, 1.5, 3, 4.5, 5] },
+const EQ_BAND_LABELS = ["32", "64", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"];
+const EQ_PRESETS: Record<string, number[]> = {
+  Flat: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  "Warm Bass": [4.5, 4, 2.5, 1, 0, -0.5, 0, 1, 1.5, 1],
+  "Vocal Clarity": [-2, -1, 0, 1.5, 3, 3.5, 2.5, 1.5, 0.5, 0],
+  Electronic: [5, 4, 1.5, 0, -1, 1, 2.5, 3.5, 4, 3.5],
 };
 
-function formatMs(ms: number | null | undefined): string {
-  if (!ms || ms < 0) return "0:00";
-  const totalSec = Math.floor(ms / 1000);
-  const m = Math.floor(totalSec / 60);
-  const s = totalSec % 60;
-  return `${m}:${s.toString().padStart(2, "0")}`;
+const STARTER_PICKS: SearchTrackResult[] = [
+  {
+    videoId: "7_lZzb13nGw",
+    title: "Sambutlah",
+    artist: "The Jeblogs",
+    duration: "5:02",
+    thumbnailUrl: "https://i.ytimg.com/vi/7_lZzb13nGw/hqdefault.jpg",
+  },
+  {
+    videoId: "dQw4w9WgXcQ",
+    title: "Never Gonna Give You Up",
+    artist: "Rick Astley",
+    duration: "3:33",
+    thumbnailUrl: "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+  },
+  {
+    videoId: "5qap5aO4i9A",
+    title: "lofi hip hop radio",
+    artist: "Lofi Girl",
+    duration: "Live",
+    thumbnailUrl: "https://i.ytimg.com/vi/jfKfPfyJRdk/hqdefault.jpg",
+  },
+];
+
+const INITIAL_AUDIO_STATE: AudioPipelineState = {
+  state: "Idle",
+  sourceLabel: null,
+  codec: null,
+  inputSampleRate: null,
+  deviceSampleRate: null,
+  channels: null,
+  positionMs: 0,
+  durationMs: null,
+  outputMode: "shared",
+  deviceName: null,
+  volume: 1,
+  bitPerfectActive: false,
+  lastError: null,
+};
+
+function parseDurationHintMs(duration?: string | null): number | null {
+  if (!duration) return null;
+  const parts = duration.trim().split(":").map((p) => Number(p));
+  if (parts.some((n) => !Number.isFinite(n))) return null;
+  if (parts.length === 2) return (parts[0] * 60 + parts[1]) * 1000;
+  if (parts.length === 3) return (parts[0] * 3600 + parts[1] * 60 + parts[2]) * 1000;
+  return null;
 }
 
-export default function App() {
-  const [activeTab, setActiveTab] = createSignal<TabId>("youtube");
-  const [status, setStatus] = createSignal<EngineStatus | null>(null);
-  const [devices, setDevices] = createSignal<AudioDeviceInfo[]>([]);
-  const [selectedDeviceName, setSelectedDeviceName] = createSignal<string | null>(null);
-  const [outputMode, setOutputMode] = createSignal<AudioOutputMode>("shared");
+function greetingText(): string {
+  const hr = new Date().getHours();
+  if (hr < 12) return "Good Morning";
+  if (hr < 18) return "Good Afternoon";
+  return "Good Evening";
+}
 
-  // Native Rust Audio Engine & DSP state
-  const [audioState, setAudioState] = createSignal<AudioPipelineState | null>(null);
+function loadInitialHistory(): SearchTrackResult[] {
+  try {
+    return JSON.parse(localStorage.getItem("bitchord_history") || "[]");
+  } catch {
+    return [];
+  }
+}
+
+export function App() {
+  // Navigation & Theme
+  const [page, setPage] = createSignal<NavPage>("home");
+  const [navHistory, setNavHistory] = createSignal<NavPage[]>(["home"]);
+  const [navIndex, setNavIndex] = createSignal(0);
+  const [theme, setTheme] = createSignal<AstraTheme>(
+    (localStorage.getItem("bitchord_theme") as AstraTheme) || "dark"
+  );
+
+  // Side Panel & Fullscreen Now Playing
+  const [sidePanelOpen, setSidePanelOpen] = createSignal(true);
+  const [sidePanelTab, setSidePanelTab] = createSignal<SidePanelTab>("queue");
+  const [fullscreenOpen, setFullscreenOpen] = createSignal(false);
+  const [fullscreenLayout, setFullscreenLayout] =
+    createSignal<FullscreenLayoutMode>("classic");
+
+  // Modals
+  const [quickSearchOpen, setQuickSearchOpen] = createSignal(false);
+  const [shortcutsOpen, setShortcutsOpen] = createSignal(false);
+
+  // Discovery / Search / History
+  const [homeShelves, setHomeShelves] = createSignal<HomeShelf[]>([]);
+  const [homeLoading, setHomeLoading] = createSignal(false);
+  const [exploreShelves, setExploreShelves] = createSignal<HomeShelf[]>([]);
+  const [exploreLoading, setExploreLoading] = createSignal(false);
+  const [searchQuery, setSearchQuery] = createSignal("sambutlah");
+  const [searchResults, setSearchResults] = createSignal<SearchTrackResult[]>([]);
+  const [searchLoading, setSearchLoading] = createSignal(false);
+  const [historyTracks, setHistoryTracks] = createSignal<SearchTrackResult[]>(
+    loadInitialHistory()
+  );
+
+  // Playback, Queue & Lyrics
+  const [currentTrack, setCurrentTrack] = createSignal<SearchTrackResult | null>(null);
+  const [queue, setQueue] = createSignal<SearchTrackResult[]>([]);
+  const [playedStack, setPlayedStack] = createSignal<SearchTrackResult[]>([]);
+  const [resolvingTrack, setResolvingTrack] = createSignal(false);
+  const [resolvedPlayback, setResolvedPlayback] =
+    createSignal<YtResolvedPlayback | null>(null);
+  const [lyrics, setLyrics] = createSignal<LyricsResult | null>(null);
+  const [lyricsLoading, setLyricsLoading] = createSignal(false);
+
+  // Engine & Audio State
+  const [engineStatus, setEngineStatus] = createSignal<EngineStatus | null>(null);
+  const [audioState, setAudioState] =
+    createSignal<AudioPipelineState>(INITIAL_AUDIO_STATE);
+  const [devices, setDevices] = createSignal<AudioDeviceInfo[]>([]);
+  const [selectedDevice, setSelectedDevice] = createSignal<string | null>(null);
+  const [outputMode, setOutputMode] = createSignal<AudioOutputMode>("shared");
   const [dsp, setDsp] = createSignal<DspSettings>({
-    volume: 1.0,
-    muted: false,
+    volume: 1,
     bitPerfect: false,
     eqEnabled: false,
-    preampDb: 0.0,
-    bandGainsDb: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    eqGainsDb: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     spatialEnabled: false,
-    loudnessNormEnabled: true,
-    targetLufs: -14.0,
+    spatialWidth: 0.35,
+    loudnessEnabled: true,
+    loudnessTargetLufs: -14,
   });
 
-  // YouTube InnerTube & PoToken PoC state
-  const [ytQuery, setYtQuery] = createSignal("Daft Punk Get Lucky");
-  const [ytResults, setYtResults] = createSignal<SearchTrackResult[]>([]);
-  const [ytSearching, setYtSearching] = createSignal(false);
-  const [ytError, setYtError] = createSignal<string | null>(null);
-
-  const [selectedVideoId, setSelectedVideoId] = createSignal("7_lZzb13nGw");
-  const [clientProfile, setClientProfile] = createSignal<PlayerClientProfile>("auto");
-  const [usePoToken, setUsePoToken] = createSignal(false);
-  const [ytSession, setYtSession] = createSignal<YtSessionStatus>({
-    signedIn: false,
-    hasSapisid: false,
-  });
-  const [signinOpen, setSigninOpen] = createSignal(false);
-  const [resolving, setResolving] = createSignal(false);
-  const [resolved, setResolved] = createSignal<YtResolvedPlayback | null>(null);
-  const [mediaError, setMediaError] = createSignal<string | null>(null);
-  const [mintingPot, setMintingPot] = createSignal(false);
-  const [mintedPot, setMintedPot] = createSignal<PoTokenPair | null>(null);
-
-  // Local probe & generic video proxy state
-  const [audioPath, setAudioPath] = createSignal("");
+  // Local Files & YouTube Session
+  const [localPath, setLocalPath] = createSignal("");
   const [probeResult, setProbeResult] = createSignal<TrackProbeResult | null>(null);
-  const [probeError, setProbeError] = createSignal<string | null>(null);
+  const [statusError, setStatusError] = createSignal("");
+  const [ytSignedIn, setYtSignedIn] = createSignal(false);
+  const [ytSigninAwaiting, setYtSigninAwaiting] = createSignal(false);
+  const [clientProfile, setClientProfile] =
+    createSignal<PlayerClientProfile>("AUTO");
+  const [usePoToken, setUsePoToken] = createSignal(false);
 
-  const [videoUrl, setVideoUrl] = createSignal("");
-  const [proxiedVideoUrl, setProxiedVideoUrl] = createSignal<string | null>(null);
-  const [videoError, setVideoError] = createSignal<string | null>(null);
+  let prevPipelineState: AudioPipelineState["state"] = "Idle";
+  let manualStopLock = false;
+  let advancingAuto = false;
 
-  onMount(async () => {
-    if (!isTauriRuntime()) {
+  const navigate = (next: NavPage) => {
+    if (next === page()) return;
+    const trimmed = navHistory().slice(0, navIndex() + 1);
+    setNavHistory([...trimmed, next]);
+    setNavIndex(trimmed.length);
+    setPage(next);
+  };
+
+  const goBack = () => {
+    const idx = navIndex();
+    if (idx <= 0) return;
+    setNavIndex(idx - 1);
+    setPage(navHistory()[idx - 1]);
+  };
+
+  const goForward = () => {
+    const idx = navIndex();
+    if (idx >= navHistory().length - 1) return;
+    setNavIndex(idx + 1);
+    setPage(navHistory()[idx + 1]);
+  };
+
+  createEffect(() => {
+    const t = theme();
+    document.documentElement.setAttribute("data-theme", t);
+    localStorage.setItem("bitchord_theme", t);
+    setWindowTheme(t !== "light").catch(() => {});
+  });
+
+  const loadHome = async () => {
+    setHomeLoading(true);
+    try {
+      const shelves = await ytGetHomeShelves("FEmusic_home");
+      setHomeShelves(shelves);
+    } catch (e) {
+      setStatusError(String(e));
+    } finally {
+      setHomeLoading(false);
+    }
+  };
+
+  const loadExplore = async () => {
+    setExploreLoading(true);
+    try {
+      const shelves = await ytGetHomeShelves("FEmusic_explore");
+      setExploreShelves(shelves);
+    } catch (e) {
+      setStatusError(String(e));
+    } finally {
+      setExploreLoading(false);
+    }
+  };
+
+  const runSearch = async () => {
+    const q = searchQuery().trim();
+    if (!q) return;
+    setSearchLoading(true);
+    try {
+      const hits = await ytSearchSongs(q);
+      setSearchResults(hits);
+    } catch (e) {
+      setStatusError(String(e));
+    } finally {
+      setSearchLoading(false);
+    }
+  };
+
+  const pushHistory = (track: SearchTrackResult) => {
+    const next = [
+      track,
+      ...historyTracks().filter((t) => t.videoId !== track.videoId),
+    ].slice(0, 40);
+    setHistoryTracks(next);
+    localStorage.setItem("bitchord_history", JSON.stringify(next));
+  };
+
+  const loadLyricsForTrack = async (track: SearchTrackResult, durMs?: number | null) => {
+    setLyricsLoading(true);
+    setLyrics(null);
+    try {
+      const res = await lyricsGet(
+        track.title,
+        track.artist,
+        durMs ?? parseDurationHintMs(track.duration)
+      );
+      setLyrics(res);
+    } catch {
+      setLyrics(null);
+    } finally {
+      setLyricsLoading(false);
+    }
+  };
+
+  const playTrack = async (
+    track: SearchTrackResult,
+    options?: { skipPrevPush?: boolean; keepQueue?: boolean }
+  ) => {
+    const previous = currentTrack();
+    if (!options?.skipPrevPush && previous && previous.videoId !== track.videoId) {
+      setPlayedStack((s) => [...s.slice(-24), previous]);
+    }
+
+    manualStopLock = true;
+    setResolvingTrack(true);
+    setStatusError("");
+    setCurrentTrack(track);
+    pushHistory(track);
+
+    // Fetch LrcLib lyrics in parallel without blocking playback start
+    void loadLyricsForTrack(track);
+
+    // Fetch Up Next Radio queue in parallel unless caller explicitly keeps current queue slice
+    if (!options?.keepQueue) {
+      ytGetUpNext(track.videoId)
+        .then((items) => {
+          const filtered = items.filter((i) => i.videoId !== track.videoId);
+          if (filtered.length > 0) setQueue(filtered);
+        })
+        .catch(() => {});
+    }
+
+    try {
+      const resolved = await ytResolveAndProxy(
+        track.videoId,
+        clientProfile(),
+        usePoToken()
+      );
+      setResolvedPlayback(resolved);
+
+      const finalTrack: SearchTrackResult = {
+        ...track,
+        title: resolved.player.title || track.title,
+        artist: resolved.player.author || track.artist,
+      };
+      setCurrentTrack(finalTrack);
+
+      const streamHeaders = resolved.player.mediaHeaders ?? {};
+      const audioCandidates: StreamCandidateInput[] = resolved.player.audioFormats
+        .filter((f) => Boolean(f.directUrl))
+        .sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0))
+        .map((f) => ({
+          url: f.directUrl!,
+          headers: streamHeaders,
+        }));
+
+      const firstUrl = resolved.proxiedAudioUrl || resolved.directAudioStreamUrl;
+      if (firstUrl) {
+        const bestAudio = resolved.player.audioFormats[0];
+        const durationHint = resolved.player.lengthSeconds
+          ? Number(resolved.player.lengthSeconds) * 1000
+          : parseDurationHintMs(track.duration);
+        const state = await audioPlayUrl(
+          firstUrl,
+          streamHeaders,
+          `${finalTrack.title} - ${finalTrack.artist}`,
+          bestAudio?.loudnessDb ?? null,
+          audioCandidates,
+          Number.isFinite(durationHint) ? durationHint : null
+        );
+        manualStopLock = false;
+        setAudioState(state);
+        if (state.lastError) setStatusError(state.lastError);
+      } else {
+        manualStopLock = false;
+        setStatusError(
+          resolved.player.playabilityReason ||
+            `Stream unavailable (${resolved.player.playabilityStatus})`
+        );
+      }
+    } catch (e) {
+      manualStopLock = false;
+      setStatusError(String(e));
+    } finally {
+      setResolvingTrack(false);
+    }
+  };
+
+  const addToQueue = (track: SearchTrackResult) => {
+    setQueue((prev) =>
+      prev.some((q) => q.videoId === track.videoId) ? prev : [...prev, track]
+    );
+    setSidePanelOpen(true);
+    setSidePanelTab("queue");
+  };
+
+  const playNextInQueue = async () => {
+    const q = queue();
+    if (q.length === 0) return;
+    const [next, ...rest] = q;
+    setQueue(rest);
+    await playTrack(next, { keepQueue: rest.length > 0 });
+  };
+
+  const playPrevTrack = async () => {
+    const stack = playedStack();
+    if (stack.length === 0) {
+      await audioSeekMs(0);
       return;
     }
-    try {
-      const [engineStatus, outputDevices, sessionState, initialDsp, initialAudio] =
-        await Promise.all([
-          getEngineStatus(),
-          listAudioDevices(),
-          ytSessionStatus(),
-          audioGetDsp(),
-          audioGetState(),
-        ]);
-      setStatus(engineStatus);
-      setDevices(outputDevices);
-      setYtSession(sessionState);
-      setDsp(initialDsp);
-      setAudioState(initialAudio);
-      const def = outputDevices.find((d) => d.isDefault) ?? outputDevices[0];
-      if (def) {
-        setSelectedDeviceName(def.name);
-        await audioSetOutputConfig(def.name, outputMode());
-      }
-    } catch (err) {
-      console.error("Failed to load Tauri engine state:", err);
+    const prev = stack[stack.length - 1];
+    setPlayedStack(stack.slice(0, -1));
+    if (currentTrack()) {
+      setQueue((q) => [currentTrack()!, ...q]);
     }
+    await playTrack(prev, { skipPrevPush: true, keepQueue: true });
+  };
+
+  const togglePlayPause = async () => {
+    const st = audioState().state;
+    if (st === "Playing") {
+      setAudioState(await audioPause());
+    } else if (st === "Paused") {
+      setAudioState(await audioResume());
+    } else if (currentTrack()) {
+      await playTrack(currentTrack()!, { skipPrevPush: true, keepQueue: true });
+    } else {
+      await playTrack(STARTER_PICKS[0]);
+    }
+  };
+
+  const applyDsp = async (patch: Partial<DspSettings>) => {
+    const next = { ...dsp(), ...patch };
+    setDsp(next);
+    try {
+      const saved = await audioUpdateDsp(next);
+      setDsp(saved);
+    } catch (e) {
+      setStatusError(String(e));
+    }
+  };
+
+  const applyOutputConfig = async (mode: AudioOutputMode, dev?: string | null) => {
+    setOutputMode(mode);
+    setSelectedDevice(dev ?? null);
+    try {
+      const next = await audioSetOutputConfig(mode, dev ?? null);
+      setAudioState(next);
+      if (next.lastError) setStatusError(next.lastError);
+    } catch (e) {
+      setStatusError(String(e));
+    }
+  };
+
+  const startSignin = async () => {
+    setStatusError("");
+    try {
+      await ytOpenSignin();
+      setYtSigninAwaiting(true);
+    } catch (e) {
+      setStatusError(String(e));
+    }
+  };
+
+  const finishSignin = async () => {
+    try {
+      const st = await ytCompleteSignin();
+      setYtSignedIn(st.signedIn);
+      setYtSigninAwaiting(false);
+      void loadHome();
+    } catch (e) {
+      setStatusError(String(e));
+    }
+  };
+
+  const signOutYt = async () => {
+    const st = await ytSignout();
+    setYtSignedIn(st.signedIn);
+    void loadHome();
+  };
+
+  const openPanelTab = (tab: SidePanelTab) => {
+    if (sidePanelOpen() && sidePanelTab() === tab) {
+      setSidePanelOpen(false);
+    } else {
+      setSidePanelTab(tab);
+      setSidePanelOpen(true);
+    }
+  };
+
+  onMount(async () => {
+    try {
+      const [status, devList, dspCfg, ytSt] = await Promise.all([
+        getEngineStatus(),
+        listAudioDevices(),
+        audioGetDsp(),
+        ytSessionStatus(),
+      ]);
+      setEngineStatus(status);
+      setAudioState(status.audio);
+      setDevices(devList);
+      setDsp(dspCfg);
+      setYtSignedIn(ytSt.signedIn);
+    } catch (e) {
+      setStatusError(String(e));
+    }
+
+    void loadHome();
+    void loadExplore();
 
     const timer = window.setInterval(async () => {
       try {
-        const st = await audioGetState();
-        setAudioState(st);
-      } catch {
-        // Ignore transient polling failures
-      }
-    }, 250);
+        const next = await audioGetState();
+        const wasPlaying = prevPipelineState === "Playing";
+        prevPipelineState = next.state;
+        setAudioState(next);
 
-    onCleanup(() => window.clearInterval(timer));
+        if (
+          wasPlaying &&
+          next.state === "Stopped" &&
+          !manualStopLock &&
+          !advancingAuto &&
+          queue().length > 0
+        ) {
+          advancingAuto = true;
+          try {
+            await playNextInQueue();
+          } finally {
+            advancingAuto = false;
+          }
+        }
+      } catch {
+        // Ignore transient poll glitches while audio worker switches
+      }
+    }, 280);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable);
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setQuickSearchOpen(true);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === "/") {
+        e.preventDefault();
+        setShortcutsOpen((v) => !v);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "l") {
+        e.preventDefault();
+        openPanelTab("lyrics");
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "u") {
+        e.preventDefault();
+        openPanelTab("queue");
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === "ArrowRight") {
+        e.preventDefault();
+        void playNextInQueue();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === "ArrowLeft") {
+        e.preventDefault();
+        void playPrevTrack();
+        return;
+      }
+      if (e.key === "Escape") {
+        if (quickSearchOpen()) setQuickSearchOpen(false);
+        else if (shortcutsOpen()) setShortcutsOpen(false);
+        else if (fullscreenOpen()) setFullscreenOpen(false);
+        return;
+      }
+      if (!isTyping && e.code === "Space") {
+        e.preventDefault();
+        void togglePlayPause();
+        return;
+      }
+      if (!isTyping && (e.key.toLowerCase() === "f" || e.key === "F11")) {
+        e.preventDefault();
+        setFullscreenOpen((v) => !v);
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    onCleanup(() => {
+      window.clearInterval(timer);
+      window.removeEventListener("keydown", onKeyDown);
+    });
   });
 
-  async function pushDspUpdate(next: DspSettings) {
-    setDsp(next);
-    if (isTauriRuntime()) {
-      await audioUpdateDsp(next);
+  const pageTitle = () => {
+    switch (page()) {
+      case "home":
+        return "Home";
+      case "explore":
+        return "Explore";
+      case "search":
+        return "Search";
+      case "history":
+        return "Recently Played";
+      case "local":
+        return "Local Audio";
+      case "audio":
+        return "Audio Engine & DSP";
+      case "settings":
+        return "Settings & Session";
     }
-  }
-
-  async function handleSelectOutput(deviceName: string | null, mode: AudioOutputMode) {
-    setSelectedDeviceName(deviceName);
-    setOutputMode(mode);
-    if (isTauriRuntime()) {
-      await audioSetOutputConfig(deviceName, mode);
-    }
-  }
-
-  async function handleYtSearch(e: Event) {
-    e.preventDefault();
-    if (!ytQuery().trim()) return;
-    setYtError(null);
-    setYtSearching(true);
-    try {
-      const items = await ytSearchSongs(ytQuery().trim());
-      setYtResults(items);
-      if (items[0]) {
-        setSelectedVideoId(items[0].videoId);
-      }
-    } catch (err) {
-      setYtError(String(err));
-    } finally {
-      setYtSearching(false);
-    }
-  }
-
-  async function handleResolveStream(videoId?: string) {
-    const targetId = (videoId ?? selectedVideoId()).trim();
-    if (!targetId) return;
-    setSelectedVideoId(targetId);
-    setYtError(null);
-    setMediaError(null);
-    setResolving(true);
-    try {
-      const res = await ytResolveAndProxy(targetId, clientProfile(), usePoToken());
-      setResolved(res);
-      if (res.poToken) {
-        setMintedPot(res.poToken);
-      }
-      if (res.proxiedAudioUrl) {
-        const loudness = res.player.audioFormats[0]?.loudnessDb ?? null;
-        const lenMs = res.player.lengthSeconds
-          ? Number(res.player.lengthSeconds) * 1000
-          : null;
-        await audioPlayUrl(
-          res.proxiedAudioUrl,
-          res.player.title,
-          res.player.author,
-          loudness,
-          Number.isFinite(lenMs) ? lenMs : null,
-        );
-      }
-    } catch (err) {
-      setYtError(String(err));
-    } finally {
-      setResolving(false);
-    }
-  }
-
-  async function handleTestMintPoToken() {
-    const targetId = selectedVideoId().trim() || "7_lZzb13nGw";
-    setYtError(null);
-    setMintingPot(true);
-    try {
-      const pair = await ytMintPoToken(targetId);
-      setMintedPot(pair);
-    } catch (err) {
-      setYtError(String(err));
-    } finally {
-      setMintingPot(false);
-    }
-  }
-
-  async function handleOpenSignin() {
-    setYtError(null);
-    try {
-      await ytOpenSignin();
-      setSigninOpen(true);
-    } catch (err) {
-      setYtError(String(err));
-    }
-  }
-
-  async function handleCompleteSignin() {
-    setYtError(null);
-    try {
-      const st = await ytCompleteSignin();
-      setYtSession(st);
-      setSigninOpen(false);
-    } catch (err) {
-      setYtError(String(err));
-    }
-  }
-
-  async function handleSignout() {
-    setYtError(null);
-    try {
-      const st = await ytSignout();
-      setYtSession(st);
-    } catch (err) {
-      setYtError(String(err));
-    }
-  }
-
-  async function handleProbeAudio(e: Event) {
-    e.preventDefault();
-    setProbeError(null);
-    setProbeResult(null);
-    if (!audioPath().trim()) return;
-    try {
-      const res = await probeLocalAudio(audioPath().trim());
-      setProbeResult(res);
-    } catch (err) {
-      setProbeError(String(err));
-    }
-  }
-
-  async function handlePlayLocalFile() {
-    const path = audioPath().trim();
-    if (!path) return;
-    const fileName = path.split(/[\\/]/).pop() ?? path;
-    await audioPlayFile(path, fileName, "Local Library");
-  }
-
-  async function handleRegisterVideo(e: Event) {
-    e.preventDefault();
-    setVideoError(null);
-    if (!videoUrl().trim()) return;
-    try {
-      const url = await registerVideoStream(videoUrl().trim(), "video/mp4");
-      setProxiedVideoUrl(url);
-    } catch (err) {
-      setVideoError(String(err));
-    }
-  }
-
-  async function handleTogglePlayPause() {
-    const st = audioState();
-    if (!st || !st.isPlaying) return;
-    if (st.isPaused) {
-      await audioResume();
-    } else {
-      await audioPause();
-    }
-  }
-
-  const nowPlayingTitle = () =>
-    audioState()?.title ?? resolved()?.player.title ?? "BitChord Ready";
-
-  const nowPlayingSub = () => {
-    const st = audioState();
-    if (st && st.isPlaying) {
-      const codec = st.sourceCodec ?? "Audio";
-      const rate = st.outputSampleRateHz
-        ? `${(st.outputSampleRateHz / 1000).toFixed(1)} kHz`
-        : "";
-      const mode =
-        st.effectiveMode === "wasapi_exclusive"
-          ? st.bitPerfectActive
-            ? "WASAPI Exclusive · Bit-Perfect"
-            : "WASAPI Exclusive"
-          : "WASAPI Shared";
-      return `${st.artist ?? "Unknown"} · ${codec} ${rate} → ${mode}`;
-    }
-    return "Rust Native Audio Engine · SolidJS + Tauri v2";
   };
+
+  const renderShelfRow = (shelf: HomeShelf) => (
+    <section class="shelf-section">
+      <div class="shelf-header">
+        <h3>{shelf.title}</h3>
+      </div>
+      <div class="shelf-row">
+        <For each={shelf.items}>
+          {(item) => {
+            const isCurrent = () => currentTrack()?.videoId === item.videoId;
+            return (
+              <div
+                classList={{ "track-card": true, playing: isCurrent() }}
+                onClick={() => void playTrack(item)}
+              >
+                <div class="track-card-art-wrap">
+                  <img
+                    src={highResArtwork(item.thumbnailUrl, 360) ?? ""}
+                    alt={item.title}
+                    loading="lazy"
+                  />
+                  <button
+                    type="button"
+                    class="card-queue-btn"
+                    title="Add to Queue"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      addToQueue(item);
+                    }}
+                  >
+                    <PlusIcon size={13} />
+                  </button>
+                  <div class="card-play-overlay">
+                    <PlayIcon size={16} />
+                  </div>
+                </div>
+                <div class="track-card-title">{item.title}</div>
+                <div class="track-card-sub">{item.artist}</div>
+              </div>
+            );
+          }}
+        </For>
+      </div>
+    </section>
+  );
+
+  const isOverlayHomePanel = () =>
+    sidePanelOpen() && (page() === "home" || page() === "explore");
+
+  const activeDurationMs = () =>
+    audioState().durationMs ?? parseDurationHintMs(currentTrack()?.duration) ?? 0;
 
   return (
     <div class="astra-shell">
+      {/* Apple Music Visual Astra Left Sidebar */}
       <aside class="astra-sidebar">
-        <div class="brand">
-          <span class="brand-title">BitChord</span>
-          <span class="badge">Fase 1</span>
+        <div class="sidebar-brand">
+          <div class="brand-left">
+            <div class="brand-mark">BC</div>
+            <span class="brand-name">BitChord</span>
+          </div>
+          <span class="kbd-chip">Rust</span>
         </div>
 
-        <div class="nav-group">
-          <div class="nav-label">YouTube &amp; Playback</div>
-          <button
-            class={`nav-item ${activeTab() === "youtube" ? "active" : ""}`}
-            onClick={() => setActiveTab("youtube")}
-          >
-            InnerTube &amp; Stream
-          </button>
-          <button
-            class={`nav-item ${activeTab() === "home" ? "active" : ""}`}
-            onClick={() => setActiveTab("home")}
-          >
-            Runtime Status
-          </button>
+        <button
+          type="button"
+          class="sidebar-search-btn"
+          onClick={() => setQuickSearchOpen(true)}
+        >
+          <SearchIcon size={14} />
+          <span>Search</span>
+          <span class="kbd-chip">Ctrl+K</span>
+        </button>
+
+        <div class="sidebar-scroll">
+          <div class="nav-section">
+            <div class="nav-label">Discover</div>
+            <button
+              type="button"
+              classList={{ "nav-item": true, active: page() === "home" }}
+              onClick={() => navigate("home")}
+            >
+              <HomeIcon /> Home
+            </button>
+            <button
+              type="button"
+              classList={{ "nav-item": true, active: page() === "explore" }}
+              onClick={() => navigate("explore")}
+            >
+              <CompassIcon /> Explore
+            </button>
+            <button
+              type="button"
+              classList={{ "nav-item": true, active: page() === "search" }}
+              onClick={() => navigate("search")}
+            >
+              <SearchIcon /> Search
+            </button>
+          </div>
+
+          <div class="nav-section">
+            <div class="nav-label">Library</div>
+            <button
+              type="button"
+              classList={{ "nav-item": true, active: page() === "history" }}
+              onClick={() => navigate("history")}
+            >
+              <HistoryIcon /> History
+            </button>
+            <button
+              type="button"
+              classList={{ "nav-item": true, active: page() === "local" }}
+              onClick={() => navigate("local")}
+            >
+              <FolderMusicIcon /> Local Audio
+            </button>
+          </div>
+
+          <div class="nav-section">
+            <div class="nav-label">Studio Engine</div>
+            <button
+              type="button"
+              classList={{ "nav-item": true, active: page() === "audio" }}
+              onClick={() => navigate("audio")}
+            >
+              <SlidersIcon /> Audio &amp; DSP
+            </button>
+            <button
+              type="button"
+              classList={{ "nav-item": true, active: page() === "settings" }}
+              onClick={() => navigate("settings")}
+            >
+              <SettingsIcon /> Settings
+            </button>
+          </div>
         </div>
 
-        <div class="nav-group">
-          <div class="nav-label">Audio Engine &amp; DSP</div>
+        <div class="sidebar-footer">
+          <div class="theme-segmented" title="Visual Astra Theme">
+            <button
+              type="button"
+              classList={{ active: theme() === "dark" }}
+              onClick={() => setTheme("dark")}
+            >
+              Dark
+            </button>
+            <button
+              type="button"
+              classList={{ active: theme() === "pitch_black" }}
+              onClick={() => setTheme("pitch_black")}
+            >
+              OLED
+            </button>
+            <button
+              type="button"
+              classList={{ active: theme() === "light" }}
+              onClick={() => setTheme("light")}
+            >
+              Light
+            </button>
+          </div>
+
           <button
-            class={`nav-item ${activeTab() === "audio" ? "active" : ""}`}
-            onClick={() => setActiveTab("audio")}
+            type="button"
+            class="session-pill-btn"
+            onClick={() => navigate("settings")}
           >
-            WASAPI, EQ &amp; Signal Chain
-          </button>
-          <button
-            class={`nav-item ${activeTab() === "poc" ? "active" : ""}`}
-            onClick={() => setActiveTab("poc")}
-          >
-            Local Audio &amp; Video Proxy
+            <span>{ytSignedIn() ? "YouTube Signed In" : "Guest Session"}</span>
+            <span classList={{ "session-dot": true, online: ytSignedIn() }} />
           </button>
         </div>
       </aside>
 
-      <main class="astra-main">
-        <Show when={activeTab() === "youtube"}>
-          <div class="header-row">
-            <div>
-              <h1>YouTube Music (Native Rust Engine)</h1>
-              <p class="subtitle">
-                Cari lagu YouTube Music dan putar langsung lewat pipeline Rust `symphonia` → DSP → WASAPI
-              </p>
+      {/* Main Content Area + Top Bar + Side Panel + Floating Dock */}
+      <div class="astra-workspace">
+        <header class="astra-topbar">
+          <div class="topbar-left">
+            <div class="history-btns">
+              <button
+                type="button"
+                class="icon-square-btn"
+                disabled={navIndex() <= 0}
+                onClick={goBack}
+                title="Back"
+              >
+                <ChevronLeftIcon />
+              </button>
+              <button
+                type="button"
+                class="icon-square-btn"
+                disabled={navIndex() >= navHistory().length - 1}
+                onClick={goForward}
+                title="Forward"
+              >
+                <ChevronRightIcon />
+              </button>
+            </div>
+            <div class="topbar-title-group">
+              <h1>{pageTitle()}</h1>
             </div>
           </div>
 
-          <div class="card">
-            <h2>1. Search YouTube Music (WEB_REMIX)</h2>
-            <form class="input-row" onSubmit={handleYtSearch}>
-              <input
-                class="input"
-                placeholder="Cari judul lagu atau artis..."
-                value={ytQuery()}
-                onInput={(e) => setYtQuery(e.currentTarget.value)}
-              />
-              <button class="btn" type="submit" disabled={ytSearching()}>
-                {ytSearching() ? "Mencari..." : "Search"}
-              </button>
-            </form>
+          <div class="topbar-actions">
+            <button
+              type="button"
+              classList={{
+                "panel-toggle-btn": true,
+                active: sidePanelOpen() && sidePanelTab() === "lyrics",
+              }}
+              onClick={() => openPanelTab("lyrics")}
+            >
+              <LyricsIcon size={14} /> Lyrics
+            </button>
+            <button
+              type="button"
+              classList={{
+                "panel-toggle-btn": true,
+                active: sidePanelOpen() && sidePanelTab() === "queue",
+              }}
+              onClick={() => openPanelTab("queue")}
+            >
+              <QueueIcon size={14} /> Up Next
+            </button>
+            <button
+              type="button"
+              class="panel-toggle-btn"
+              onClick={() => setShortcutsOpen(true)}
+              title="Keyboard Shortcuts (Ctrl+/)"
+            >
+              ?
+            </button>
+          </div>
+        </header>
 
-            <Show when={ytError()}>
-              {(err) => <div class="error-text">{err()}</div>}
+        <div class="workspace-stage">
+          <main
+            classList={{
+              "main-scroll": true,
+              "home-with-glass-panel": isOverlayHomePanel(),
+            }}
+          >
+            {/* HOME VIEW */}
+            <Show when={page() === "home"}>
+              <div class="home-hero">
+                <div>
+                  <h2>{greetingText()}</h2>
+                  <p>
+                    Apple Music-inspired Visual Astra shell powered by native Rust audio &amp; YouTube Music InnerTube.
+                  </p>
+                </div>
+                <button type="button" class="pill-btn" onClick={() => void loadHome()}>
+                  <RefreshIcon size={14} /> {homeLoading() ? "Refreshing..." : "Refresh"}
+                </button>
+              </div>
+
+              <Show when={homeLoading() && homeShelves().length === 0}>
+                <div class="astra-card">
+                  <div class="spinner" />
+                  <p class="secondary" style={{ "text-align": "center", margin: 0 }}>
+                    Loading YouTube Music shelves...
+                  </p>
+                </div>
+              </Show>
+
+              <Show when={homeShelves().length > 0}>
+                <For each={homeShelves()}>{renderShelfRow}</For>
+              </Show>
+
+              <Show when={!homeLoading() && homeShelves().length === 0}>
+                {renderShelfRow({
+                  title: "Quick Picks",
+                  items: STARTER_PICKS,
+                })}
+              </Show>
             </Show>
 
-            <Show when={ytResults().length > 0}>
-              <div class="track-results">
-                <For each={ytResults()}>
-                  {(item) => (
+            {/* EXPLORE VIEW */}
+            <Show when={page() === "explore"}>
+              <div class="home-hero">
+                <div>
+                  <h2>Explore</h2>
+                  <p>Discover trending tracks, new releases, and curated shelves.</p>
+                </div>
+                <button type="button" class="pill-btn" onClick={() => void loadExplore()}>
+                  <RefreshIcon size={14} /> {exploreLoading() ? "Loading..." : "Reload"}
+                </button>
+              </div>
+              <Show when={exploreShelves().length > 0} fallback={
+                <div class="astra-card">
+                  <p class="secondary" style={{ margin: 0 }}>
+                    {exploreLoading()
+                      ? "Fetching YouTube Music Explore feed..."
+                      : "Click Reload to fetch trending Explore shelves."}
+                  </p>
+                </div>
+              }>
+                <For each={exploreShelves()}>{renderShelfRow}</For>
+              </Show>
+            </Show>
+
+            {/* SEARCH VIEW */}
+            <Show when={page() === "search"}>
+              <form
+                class="search-bar-hero"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void runSearch();
+                }}
+              >
+                <div class="search-input-wrap">
+                  <SearchIcon size={17} />
+                  <input
+                    type="text"
+                    value={searchQuery()}
+                    onInput={(e) => setSearchQuery(e.currentTarget.value)}
+                    placeholder="Search YouTube Music songs, artists, or albums..."
+                  />
+                </div>
+                <button type="submit" class="pill-btn primary">
+                  {searchLoading() ? "Searching..." : "Search"}
+                </button>
+              </form>
+
+              <div class="track-list">
+                <For each={searchResults()}>
+                  {(track) => (
                     <div
-                      class={`track-row ${selectedVideoId() === item.videoId ? "selected" : ""}`}
-                      onClick={() => handleResolveStream(item.videoId)}
+                      classList={{
+                        "track-row": true,
+                        active: currentTrack()?.videoId === track.videoId,
+                      }}
+                      onClick={() => void playTrack(track)}
                     >
-                      <Show when={item.thumbnailUrl}>
-                        {(thumb) => (
-                          <img
-                            class="track-thumb"
-                            src={thumb()}
-                            referrerPolicy="no-referrer"
-                            alt=""
-                          />
-                        )}
-                      </Show>
-                      <div class="track-info">
-                        <div class="track-title">{item.title}</div>
-                        <div class="device-meta">
-                          {item.artist} {item.duration ? `· ${item.duration}` : ""} · {item.videoId}
-                        </div>
+                      <img
+                        class="row-thumb"
+                        src={highResArtwork(track.thumbnailUrl, 120) ?? ""}
+                        alt=""
+                      />
+                      <div class="row-text">
+                        <div class="row-title">{track.title}</div>
+                        <div class="row-sub">{track.artist}</div>
                       </div>
-                      <span class="badge">Play</span>
+                      <span class="row-duration">{track.duration ?? ""}</span>
+                      <button
+                        type="button"
+                        class="row-icon-btn"
+                        title="Add to Queue"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          addToQueue(track);
+                        }}
+                      >
+                        <PlusIcon size={14} />
+                      </button>
                     </div>
                   )}
                 </For>
               </div>
             </Show>
-          </div>
 
-          <div class="grid-two">
-            <div class="card">
-              <h2>2. Player Client &amp; Session</h2>
-              <div class="input-row">
-                <input
-                  class="input"
-                  placeholder="YouTube videoId"
-                  value={selectedVideoId()}
-                  onInput={(e) => setSelectedVideoId(e.currentTarget.value)}
-                />
-                <button
-                  class="btn"
-                  onClick={() => handleResolveStream()}
-                  disabled={resolving()}
-                >
-                  {resolving() ? "Resolving..." : "Resolve & Play"}
-                </button>
-              </div>
-
-              <div class="input-row">
-                <For
-                  each={["auto", "vision_os", "web_remix", "android_vr", "ios"] as PlayerClientProfile[]}
-                >
-                  {(profile) => (
+            {/* HISTORY VIEW */}
+            <Show when={page() === "history"}>
+              <div class="astra-card">
+                <div class="shelf-header">
+                  <h3>Recently Played</h3>
+                  <Show when={historyTracks().length > 0}>
                     <button
-                      class="dock-btn"
-                      style={
-                        clientProfile() === profile
-                          ? { "border-color": "#fa2d48", background: "rgba(250,45,72,0.18)" }
-                          : {}
-                      }
-                      onClick={() => setClientProfile(profile)}
+                      type="button"
+                      class="pill-btn"
+                      onClick={() => {
+                        setHistoryTracks([]);
+                        localStorage.removeItem("bitchord_history");
+                      }}
                     >
-                      {profile === "auto"
-                        ? "AUTO (Smart)"
-                        : profile === "vision_os"
-                          ? "VISIONOS"
-                          : profile.toUpperCase()}
-                    </button>
-                  )}
-                </For>
-              </div>
-
-              <label class="checkbox-label">
-                <input
-                  type="checkbox"
-                  checked={usePoToken() || clientProfile() === "web_remix"}
-                  disabled={clientProfile() === "web_remix"}
-                  onChange={(e) => setUsePoToken(e.currentTarget.checked)}
-                />
-                Mint BotGuard PoToken via WebView2 tersembunyi (otomatis aktif di WEB_REMIX)
-              </label>
-
-              <div class="input-row">
-                <button
-                  class="dock-btn"
-                  onClick={handleTestMintPoToken}
-                  disabled={mintingPot()}
-                >
-                  {mintingPot() ? "Minting PoToken..." : "Benchmark Mint PoToken"}
-                </button>
-
-                <Show
-                  when={!ytSession().signedIn}
-                  fallback={
-                    <button class="dock-btn" onClick={handleSignout}>
-                      Signed In (Sign Out)
-                    </button>
-                  }
-                >
-                  <button class="dock-btn" onClick={handleOpenSignin}>
-                    Sign in YouTube
-                  </button>
-                  <Show when={signinOpen()}>
-                    <button class="btn" onClick={handleCompleteSignin}>
-                      Confirm Login
+                      Clear History
                     </button>
                   </Show>
+                </div>
+                <Show
+                  when={historyTracks().length > 0}
+                  fallback={
+                    <p class="secondary">
+                      Tracks you play appear here for one-click replay.
+                    </p>
+                  }
+                >
+                  <div class="track-list">
+                    <For each={historyTracks()}>
+                      {(track) => (
+                        <div
+                          classList={{
+                            "track-row": true,
+                            active: currentTrack()?.videoId === track.videoId,
+                          }}
+                          onClick={() => void playTrack(track)}
+                        >
+                          <img
+                            class="row-thumb"
+                            src={highResArtwork(track.thumbnailUrl, 120) ?? ""}
+                            alt=""
+                          />
+                          <div class="row-text">
+                            <div class="row-title">{track.title}</div>
+                            <div class="row-sub">{track.artist}</div>
+                          </div>
+                          <span class="row-duration">{track.duration ?? ""}</span>
+                        </div>
+                      )}
+                    </For>
+                  </div>
                 </Show>
               </div>
+            </Show>
 
-              <Show when={mintedPot()}>
-                {(pot) => (
-                  <div class="kv-list">
-                    <div class="kv-key">Mint Time</div>
-                    <div class="kv-val">{pot().mintDurationMs} ms</div>
-                    <div class="kv-key">VisitorData</div>
-                    <div class="kv-val">{pot().visitorData.slice(0, 28)}...</div>
+            {/* LOCAL AUDIO VIEW */}
+            <Show when={page() === "local"}>
+              <div class="astra-card">
+                <h3>Play &amp; Probe Local Audio (FLAC / WAV / MP3 / M4A / OGG)</h3>
+                <p class="secondary">
+                  Decoded in Rust via Symphonia with zero-copy routing into WASAPI Shared or Exclusive.
+                </p>
+                <div class="search-bar-hero" style={{ "margin-top": "12px" }}>
+                  <div class="search-input-wrap">
+                    <FolderMusicIcon size={16} />
+                    <input
+                      type="text"
+                      value={localPath()}
+                      onInput={(e) => setLocalPath(e.currentTarget.value)}
+                      placeholder="C:\\Users\\Lenovo\\Music\\track.flac"
+                    />
                   </div>
-                )}
-              </Show>
-            </div>
+                  <button
+                    type="button"
+                    class="pill-btn"
+                    onClick={async () => {
+                      if (!localPath().trim()) return;
+                      try {
+                        setProbeResult(await probeLocalAudio(localPath().trim()));
+                      } catch (e) {
+                        setStatusError(String(e));
+                      }
+                    }}
+                  >
+                    Probe
+                  </button>
+                  <button
+                    type="button"
+                    class="pill-btn primary"
+                    onClick={async () => {
+                      if (!localPath().trim()) return;
+                      manualStopLock = true;
+                      try {
+                        const st = await audioPlayFile(localPath().trim());
+                        manualStopLock = false;
+                        setAudioState(st);
+                        setCurrentTrack({
+                          videoId: `local:${localPath()}`,
+                          title: localPath().split(/[\\/]/).pop() || "Local Track",
+                          artist: "Local Audio File",
+                          duration: null,
+                          thumbnailUrl: null,
+                        });
+                      } catch (e) {
+                        manualStopLock = false;
+                        setStatusError(String(e));
+                      }
+                    }}
+                  >
+                    Play Local
+                  </button>
+                </div>
 
-            <div class="card">
-              <h2>3. Stream &amp; Music Video</h2>
-              <Show
-                when={resolved()}
-                fallback={
-                  <p class="subtitle">
-                    Pilih lagu dari hasil pencarian — audio langsung diputar oleh Rust WASAPI engine.
+                <Show when={probeResult()}>
+                  <div class="kv-row">
+                    <span>Codec</span>
+                    <strong>{probeResult()!.codec}</strong>
+                  </div>
+                  <div class="kv-row">
+                    <span>Sample Rate / Channels</span>
+                    <strong>
+                      {probeResult()!.sampleRate ?? "-"} Hz · {probeResult()!.channels ?? "-"} ch
+                    </strong>
+                  </div>
+                </Show>
+              </div>
+            </Show>
+
+            {/* AUDIO & DSP VIEW */}
+            <Show when={page() === "audio"}>
+              <div class="astra-grid-2">
+                <div class="astra-card">
+                  <h3>WASAPI Output Device</h3>
+                  <p class="secondary">
+                    Active: {audioState().deviceName ?? "System Default"} ({audioState().outputMode})
                   </p>
-                }
-              >
-                {(res) => (
-                  <>
-                    <div class="kv-list">
-                      <div class="kv-key">Status</div>
-                      <div class="kv-val">
-                        {res().player.playabilityStatus} ({res().player.resolveMs} ms)
+                  <div class="chip-row" style={{ "margin-bottom": "12px" }}>
+                    <button
+                      type="button"
+                      classList={{ chip: true, active: outputMode() === "shared" }}
+                      onClick={() => void applyOutputConfig("shared", selectedDevice())}
+                    >
+                      WASAPI Shared
+                    </button>
+                    <button
+                      type="button"
+                      classList={{ chip: true, active: outputMode() === "exclusive" }}
+                      onClick={() => void applyOutputConfig("exclusive", selectedDevice())}
+                    >
+                      WASAPI Exclusive
+                    </button>
+                  </div>
+                  <div class="chip-row">
+                    <button
+                      type="button"
+                      classList={{ chip: true, active: selectedDevice() === null }}
+                      onClick={() => void applyOutputConfig(outputMode(), null)}
+                    >
+                      Default Device
+                    </button>
+                    <For each={devices()}>
+                      {(dev) => (
+                        <button
+                          type="button"
+                          classList={{ chip: true, active: selectedDevice() === dev.name }}
+                          onClick={() => void applyOutputConfig(outputMode(), dev.name)}
+                        >
+                          {dev.name}
+                        </button>
+                      )}
+                    </For>
+                  </div>
+                </div>
+
+                <div class="astra-card">
+                  <h3>Signal Processing Chain</h3>
+                  <div class="kv-row">
+                    <span>Bit-Perfect Mode (Bypass DSP)</span>
+                    <button
+                      type="button"
+                      classList={{ chip: true, active: dsp().bitPerfect }}
+                      onClick={() => void applyDsp({ bitPerfect: !dsp().bitPerfect })}
+                    >
+                      {dsp().bitPerfect ? "Enabled" : "Off"}
+                    </button>
+                  </div>
+                  <div class="kv-row">
+                    <span>-14 LUFS Loudness Normalization</span>
+                    <button
+                      type="button"
+                      classList={{ chip: true, active: dsp().loudnessEnabled }}
+                      onClick={() =>
+                        void applyDsp({ loudnessEnabled: !dsp().loudnessEnabled })
+                      }
+                    >
+                      {dsp().loudnessEnabled ? "Active" : "Off"}
+                    </button>
+                  </div>
+                  <div class="kv-row">
+                    <span>Spatial Audio ({Math.round(dsp().spatialWidth * 100)}%)</span>
+                    <button
+                      type="button"
+                      classList={{ chip: true, active: dsp().spatialEnabled }}
+                      onClick={() =>
+                        void applyDsp({ spatialEnabled: !dsp().spatialEnabled })
+                      }
+                    >
+                      {dsp().spatialEnabled ? "Wide" : "Off"}
+                    </button>
+                  </div>
+                  <div style={{ "margin-top": "10px" }}>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={dsp().spatialWidth}
+                      onInput={(e) =>
+                        void applyDsp({ spatialWidth: Number(e.currentTarget.value) })
+                      }
+                      style={{ width: "100%", "accent-color": "var(--nav-accent)" }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div class="astra-card">
+                <div class="shelf-header">
+                  <h3>10-Band Parametric Equalizer</h3>
+                  <div class="chip-row">
+                    <button
+                      type="button"
+                      classList={{ chip: true, active: dsp().eqEnabled }}
+                      onClick={() => void applyDsp({ eqEnabled: !dsp().eqEnabled })}
+                    >
+                      {dsp().eqEnabled ? "EQ Active" : "EQ Bypassed"}
+                    </button>
+                    <For each={Object.entries(EQ_PRESETS)}>
+                      {([name, gains]) => (
+                        <button
+                          type="button"
+                          class="chip"
+                          onClick={() =>
+                            void applyDsp({ eqEnabled: true, eqGainsDb: [...gains] })
+                          }
+                        >
+                          {name}
+                        </button>
+                      )}
+                    </For>
+                  </div>
+                </div>
+
+                <div class="eq-grid">
+                  <For each={EQ_BAND_LABELS}>
+                    {(freq, idx) => (
+                      <div class="eq-band">
+                        <span class="eq-gain">
+                          {dsp().eqGainsDb[idx()] >= 0 ? "+" : ""}
+                          {dsp().eqGainsDb[idx()].toFixed(1)}
+                        </span>
+                        <input
+                          class="eq-slider-vertical"
+                          type="range"
+                          min={-12}
+                          max={12}
+                          step={0.5}
+                          value={dsp().eqGainsDb[idx()]}
+                          onInput={(e) => {
+                            const gains = [...dsp().eqGainsDb];
+                            gains[idx()] = Number(e.currentTarget.value);
+                            void applyDsp({ eqEnabled: true, eqGainsDb: gains });
+                          }}
+                        />
+                        <span class="eq-freq">{freq}Hz</span>
                       </div>
-                      <div class="kv-key">Judul</div>
-                      <div class="kv-val">{res().player.title ?? "-"}</div>
-                      <div class="kv-key">Audio Engine</div>
-                      <div class="kv-val">
-                        {audioState()?.isBuffering
-                          ? "Buffering..."
-                          : audioState()?.isPlaying
-                            ? `${audioState()?.sourceCodec ?? "Decoding"} (${audioState()?.effectiveMode})`
-                            : "Idle"}
+                    )}
+                  </For>
+                </div>
+              </div>
+            </Show>
+
+            {/* SETTINGS & SESSION VIEW */}
+            <Show when={page() === "settings"}>
+              <div class="astra-grid-2">
+                <div class="astra-card">
+                  <h3>YouTube Music Session</h3>
+                  <p class="secondary">
+                    Sign in to sync personalized Home shelves and bypass guest BotGuard limits.
+                  </p>
+                  <div class="chip-row" style={{ "margin-top": "12px" }}>
+                    <Show when={!ytSignedIn() && !ytSigninAwaiting()}>
+                      <button type="button" class="pill-btn primary" onClick={startSignin}>
+                        Sign In with YouTube
+                      </button>
+                    </Show>
+                    <Show when={ytSigninAwaiting()}>
+                      <button type="button" class="pill-btn primary" onClick={finishSignin}>
+                        Complete Sign-In
+                      </button>
+                    </Show>
+                    <Show when={ytSignedIn()}>
+                      <button type="button" class="pill-btn" onClick={signOutYt}>
+                        Sign Out
+                      </button>
+                    </Show>
+                  </div>
+
+                  <div class="queue-section-label" style={{ "margin-top": "18px" }}>
+                    InnerTube Client Profile
+                  </div>
+                  <div class="chip-row">
+                    <For
+                      each={
+                        [
+                          "AUTO",
+                          "VISIONOS",
+                          "WEB_REMIX",
+                          "ANDROID_VR",
+                          "IOS",
+                        ] as PlayerClientProfile[]
+                      }
+                    >
+                      {(p) => (
+                        <button
+                          type="button"
+                          classList={{ chip: true, active: clientProfile() === p }}
+                          onClick={() => setClientProfile(p)}
+                        >
+                          {p}
+                        </button>
+                      )}
+                    </For>
+                  </div>
+
+                  <label
+                    style={{
+                      display: "flex",
+                      "align-items": "center",
+                      gap: "8px",
+                      "margin-top": "14px",
+                      "font-size": "13px",
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={usePoToken()}
+                      onChange={(e) => setUsePoToken(e.currentTarget.checked)}
+                    />
+                    Force BotGuard PoToken mint on non-WEB_REMIX clients
+                  </label>
+                </div>
+
+                <div class="astra-card">
+                  <h3>Visual Astra &amp; Runtime</h3>
+                  <div class="kv-row">
+                    <span>Engine</span>
+                    <strong>{engineStatus()?.runtime ?? "Rust + Tokio"}</strong>
+                  </div>
+                  <div class="kv-row">
+                    <span>Frontend</span>
+                    <strong>{engineStatus()?.uiFramework ?? "SolidJS + Tauri v2"}</strong>
+                  </div>
+                  <div class="kv-row">
+                    <span>Local Stream Proxy</span>
+                    <strong>{engineStatus()?.proxyBaseUrl ?? "-"}</strong>
+                  </div>
+                  <div class="kv-row">
+                    <span>Audio Pipeline</span>
+                    <strong>
+                      {audioState().state} · {audioState().codec ?? "Idle"}
+                    </strong>
+                  </div>
+                  <Show when={resolvedPlayback()}>
+                    <div class="kv-row">
+                      <span>Last Resolve</span>
+                      <strong>
+                        {resolvedPlayback()!.player.clientUsed} ·{" "}
+                        {resolvedPlayback()!.player.resolveMs}ms
+                      </strong>
+                    </div>
+                  </Show>
+                </div>
+              </div>
+            </Show>
+          </main>
+
+          {/* Right Side Panel (320px Glass Overlay on Home/Explore, Solid on Others) */}
+          <Show when={sidePanelOpen()}>
+            <aside
+              classList={{
+                "astra-sidepanel": true,
+                "glass-overlay": isOverlayHomePanel(),
+              }}
+            >
+              <div class="sidepanel-header">
+                <div class="sidepanel-tabs">
+                  <button
+                    type="button"
+                    classList={{ active: sidePanelTab() === "queue" }}
+                    onClick={() => setSidePanelTab("queue")}
+                  >
+                    <QueueIcon size={14} /> Up Next
+                  </button>
+                  <button
+                    type="button"
+                    classList={{ active: sidePanelTab() === "lyrics" }}
+                    onClick={() => setSidePanelTab("lyrics")}
+                  >
+                    <LyricsIcon size={14} /> Lyrics
+                  </button>
+                </div>
+              </div>
+
+              <div class="sidepanel-body">
+                <Show when={sidePanelTab() === "queue"}>
+                  <Show when={currentTrack()}>
+                    <div class="queue-section-label">Now Playing</div>
+                    <div class="track-row active">
+                      <img
+                        class="row-thumb"
+                        src={highResArtwork(currentTrack()!.thumbnailUrl, 120) ?? ""}
+                        alt=""
+                      />
+                      <div class="row-text">
+                        <div class="row-title">{currentTrack()!.title}</div>
+                        <div class="row-sub">{currentTrack()!.artist}</div>
                       </div>
                     </div>
+                  </Show>
 
-                    <Show when={res().player.playabilityReason}>
-                      {(reason) => <div class="error-text">{reason()}</div>}
-                    </Show>
-                    <Show when={audioState()?.lastError}>
-                      {(err) => <div class="error-text">{err()}</div>}
-                    </Show>
-
-                    <div class="format-pill-list">
-                      <For each={res().player.audioFormats.slice(0, 4)}>
-                        {(fmt) => (
-                          <span class="format-pill">
-                            itag {fmt.itag} · {fmt.mimeType.split(";")[0]} ·{" "}
-                            {fmt.bitrate ? `${Math.round(fmt.bitrate / 1000)} kbps` : "?"}
-                          </span>
+                  <div class="queue-section-label">
+                    Playing Next ({queue().length})
+                  </div>
+                  <Show
+                    when={queue().length > 0}
+                    fallback={
+                      <p class="secondary" style={{ "font-size": "12.5px", padding: "6px" }}>
+                        Play a track to generate an Up Next YouTube Music radio queue, or click + on any song.
+                      </p>
+                    }
+                  >
+                    <div class="track-list">
+                      <For each={queue()}>
+                        {(item, idx) => (
+                          <div
+                            class="track-row"
+                            onClick={() => {
+                              const rest = queue().slice(idx() + 1);
+                              setQueue(rest);
+                              void playTrack(item, { keepQueue: rest.length > 0 });
+                            }}
+                          >
+                            <img
+                              class="row-thumb"
+                              src={highResArtwork(item.thumbnailUrl, 120) ?? ""}
+                              alt=""
+                            />
+                            <div class="row-text">
+                              <div class="row-title">{item.title}</div>
+                              <div class="row-sub">{item.artist}</div>
+                            </div>
+                            <span class="row-duration">{item.duration ?? ""}</span>
+                          </div>
                         )}
                       </For>
                     </div>
+                  </Show>
+                </Show>
 
-                    <Show when={res().proxiedVideoUrl}>
-                      {(src) => (
-                        <video
-                          class="video-preview"
-                          controls
-                          muted
-                          src={src()}
-                          onError={(e) =>
-                            setMediaError(
-                              `Video preview error code: ${e.currentTarget.error?.code ?? "unknown"}`,
-                            )
-                          }
-                        />
-                      )}
-                    </Show>
-
-                    <Show when={mediaError()}>
-                      {(err) => <div class="error-text">{err()}</div>}
-                    </Show>
-                  </>
-                )}
-              </Show>
-            </div>
-          </div>
-        </Show>
-
-        <Show when={activeTab() === "audio"}>
-          <div class="header-row">
-            <div>
-              <h1>Windows Audio Output, Signal Chain &amp; 10-Band EQ</h1>
-              <p class="subtitle">
-                Rust `symphonia` → lock-free `ringbuf` → WASAPI Shared / Exclusive + Parametric EQ
-              </p>
-            </div>
-          </div>
-
-          <div class="grid-two">
-            <div class="card">
-              <h2>Output Mode &amp; Device</h2>
-              <div class="input-row">
-                <For each={["shared", "wasapi_exclusive", "asio"] as AudioOutputMode[]}>
-                  {(mode) => (
-                    <button
-                      class="dock-btn"
-                      style={
-                        outputMode() === mode
-                          ? { "border-color": "#fa2d48", background: "rgba(250,45,72,0.18)" }
-                          : {}
-                      }
-                      onClick={() => handleSelectOutput(selectedDeviceName(), mode)}
-                    >
-                      {mode === "shared"
-                        ? "WASAPI Shared"
-                        : mode === "wasapi_exclusive"
-                          ? "WASAPI Exclusive"
-                          : "ASIO"}
-                    </button>
-                  )}
-                </For>
+                <Show when={sidePanelTab() === "lyrics"}>
+                  <LyricsView
+                    lyrics={lyrics()}
+                    loading={lyricsLoading()}
+                    positionMs={audioState().positionMs}
+                    variant="panel"
+                    onSeekMs={(ms) => void audioSeekMs(ms)}
+                  />
+                </Show>
               </div>
-              <p class="subtitle">
-                Perubahan mode berlaku saat track berikutnya dimulai (atau tekan Resolve &amp; Play ulang).
-              </p>
-              <div class="device-list">
-                <For each={devices()}>
-                  {(dev) => (
-                    <div
-                      class={`device-row ${selectedDeviceName() === dev.name ? "selected" : ""}`}
-                      onClick={() => handleSelectOutput(dev.name, outputMode())}
-                    >
-                      <div>
-                        <div class="device-name">
-                          {dev.name} {dev.isDefault ? "• Default" : ""}
-                        </div>
-                        <div class="device-meta">
-                          {dev.defaultSampleRateHz ?? "?"} Hz · {dev.defaultChannels ?? "?"} ch
-                        </div>
-                      </div>
-                      <span class="badge">WASAPI</span>
-                    </div>
-                  )}
-                </For>
-              </div>
-            </div>
+            </aside>
+          </Show>
+        </div>
 
-            <div class="card">
-              <h2>Live Signal Chain Diagnostics</h2>
-              <Show
-                when={audioState()}
-                fallback={<p class="subtitle">Belum ada audio aktif.</p>}
+        {/* Floating Apple Music Bottom Dock */}
+        <div class="floating-dock-anchor">
+          <footer class="floating-player-dock">
+            <div class="dock-left">
+              <button
+                type="button"
+                class="dock-art-btn"
+                onClick={() => setFullscreenOpen(true)}
+                title="Open Fullscreen Now Playing (F)"
               >
-                {(st) => (
-                  <div class="kv-list">
-                    <div class="kv-key">Source</div>
-                    <div class="kv-val">
-                      {st().sourceCodec ?? "-"} ·{" "}
-                      {st().sourceSampleRateHz ? `${st().sourceSampleRateHz} Hz` : "-"} ·{" "}
-                      {st().sourceBitsPerSample ? `${st().sourceBitsPerSample}-bit` : "float"}
-                    </div>
-                    <div class="kv-key">Output</div>
-                    <div class="kv-val">
-                      {st().effectiveMode} ·{" "}
-                      {st().outputSampleRateHz ? `${st().outputSampleRateHz} Hz` : "-"} ·{" "}
-                      {st().outputBitsPerSample ? `${st().outputBitsPerSample}-bit` : "-"}
-                    </div>
-                    <div class="kv-key">Device</div>
-                    <div class="kv-val">{st().deviceName ?? selectedDeviceName() ?? "-"}</div>
-                    <div class="kv-key">Bit-Perfect</div>
-                    <div class="kv-val">
-                      {st().bitPerfectActive
-                        ? "ACTIVE (DSP Bypassed & Unresampled)"
-                        : st().bitPerfectRequested
-                          ? "Requested (butuh WASAPI Exclusive + rate cocok + vol 100%)"
-                          : "Off"}
-                    </div>
-                    <div class="kv-key">Resampling</div>
-                    <div class="kv-val">{st().resampling ? "Yes (Catmull-Rom)" : "No (1:1)"}</div>
-                    <div class="kv-key">Loudness Gain</div>
-                    <div class="kv-val">{st().loudnessGainDb.toFixed(2)} dB</div>
-                    <Show when={st().fallbackReason}>
-                      {(r) => (
-                        <>
-                          <div class="kv-key">Fallback</div>
-                          <div class="error-text">{r()}</div>
-                        </>
-                      )}
-                    </Show>
-                  </div>
-                )}
-              </Show>
-            </div>
-          </div>
-
-          <div class="card">
-            <div class="header-row">
-              <h2>10-Band Parametric EQ &amp; DSP</h2>
-              <div class="input-row">
-                <For each={Object.keys(EQ_PRESETS)}>
-                  {(presetName) => (
-                    <button
-                      class="dock-btn"
-                      onClick={() => {
-                        const p = EQ_PRESETS[presetName];
-                        pushDspUpdate({
-                          ...dsp(),
-                          eqEnabled: presetName !== "Flat" ? true : dsp().eqEnabled,
-                          preampDb: p.preamp,
-                          bandGainsDb: [...p.bands],
-                        });
-                      }}
-                    >
-                      {presetName}
-                    </button>
-                  )}
-                </For>
+                <Show when={currentTrack()?.thumbnailUrl} fallback={<span>BC</span>}>
+                  <img
+                    src={highResArtwork(currentTrack()!.thumbnailUrl, 160) ?? ""}
+                    alt=""
+                  />
+                </Show>
+              </button>
+              <div class="dock-meta">
+                <div class="dock-title">
+                  {currentTrack()?.title ?? "Not Playing"}
+                </div>
+                <div class="dock-sub">
+                  {resolvingTrack()
+                    ? "Resolving audio stream..."
+                    : currentTrack()?.artist ?? "Select any track to start listening"}
+                </div>
+                <Show when={statusError()}>
+                  <div class="dock-error-banner">{statusError()}</div>
+                </Show>
               </div>
             </div>
 
-            <div class="input-row" style={{ "flex-wrap": "wrap", gap: "16px" }}>
-              <label class="checkbox-label">
-                <input
-                  type="checkbox"
-                  checked={dsp().eqEnabled}
-                  disabled={dsp().bitPerfect}
-                  onChange={(e) =>
-                    pushDspUpdate({ ...dsp(), eqEnabled: e.currentTarget.checked })
-                  }
-                />
-                Enable 10-Band EQ
-              </label>
-              <label class="checkbox-label">
-                <input
-                  type="checkbox"
-                  checked={dsp().spatialEnabled}
-                  disabled={dsp().bitPerfect}
-                  onChange={(e) =>
-                    pushDspUpdate({ ...dsp(), spatialEnabled: e.currentTarget.checked })
-                  }
-                />
-                Spatial Audio (Crossfeed)
-              </label>
-              <label class="checkbox-label">
-                <input
-                  type="checkbox"
-                  checked={dsp().loudnessNormEnabled}
-                  disabled={dsp().bitPerfect}
-                  onChange={(e) =>
-                    pushDspUpdate({ ...dsp(), loudnessNormEnabled: e.currentTarget.checked })
-                  }
-                />
-                Loudness Normalization (-14 LUFS)
-              </label>
-              <label class="checkbox-label">
-                <input
-                  type="checkbox"
-                  checked={dsp().bitPerfect}
-                  onChange={(e) =>
-                    pushDspUpdate({
-                      ...dsp(),
-                      bitPerfect: e.currentTarget.checked,
-                      volume: e.currentTarget.checked ? 1.0 : dsp().volume,
-                    })
-                  }
-                />
-                Bit-Perfect Mode (Bypass DSP &amp; Lock 100%)
-              </label>
-            </div>
-
-            <div class="eq-grid">
-              <For each={EQ_LABELS}>
-                {(label, idx) => (
-                  <div class="eq-band">
-                    <div class="eq-val">
-                      {dsp().bandGainsDb[idx()].toFixed(1)} dB
-                    </div>
-                    <div class="eq-slider-wrap">
-                      <input
-                        class="eq-slider"
-                        type="range"
-                        min="-12"
-                        max="12"
-                        step="0.5"
-                        disabled={!dsp().eqEnabled || dsp().bitPerfect}
-                        value={dsp().bandGainsDb[idx()]}
-                        onInput={(e) => {
-                          const nextBands = [...dsp().bandGainsDb];
-                          nextBands[idx()] = Number(e.currentTarget.value);
-                          pushDspUpdate({ ...dsp(), bandGainsDb: nextBands });
-                        }}
-                      />
-                    </div>
-                    <div class="eq-freq">{label} Hz</div>
-                  </div>
-                )}
-              </For>
-            </div>
-          </div>
-        </Show>
-
-        <Show when={activeTab() === "poc"}>
-          <div class="header-row">
-            <div>
-              <h1>Local Audio Playback &amp; Video Proxy</h1>
-              <p class="subtitle">
-                Putar file FLAC / ALAC / MP3 / Opus / WAV lokal langsung lewat Rust WASAPI engine
-              </p>
-            </div>
-          </div>
-
-          <div class="grid-two">
-            <div class="card">
-              <h2>File Audio Lokal (Symphonia → WASAPI)</h2>
-              <form class="input-row" onSubmit={handleProbeAudio}>
-                <input
-                  class="input"
-                  placeholder="E:\Music\track.flac"
-                  value={audioPath()}
-                  onInput={(e) => setAudioPath(e.currentTarget.value)}
-                />
-                <button class="dock-btn" type="submit">
-                  Probe
+            <div class="dock-center">
+              <div class="dock-controls">
+                <button
+                  type="button"
+                  class="dock-icon-btn"
+                  onClick={() => void playPrevTrack()}
+                  title="Previous (Ctrl+Left)"
+                >
+                  <PrevIcon size={15} />
                 </button>
-                <button class="btn" type="button" onClick={handlePlayLocalFile}>
-                  Play
+                <button
+                  type="button"
+                  class="dock-play-btn"
+                  onClick={() => void togglePlayPause()}
+                  title="Play / Pause (Space)"
+                >
+                  {audioState().state === "Playing" ? (
+                    <PauseIcon size={15} />
+                  ) : (
+                    <PlayIcon size={15} />
+                  )}
                 </button>
-              </form>
-              <Show when={probeError()}>
-                {(err) => <div class="error-text">{err()}</div>}
-              </Show>
-              <Show when={probeResult()}>
-                {(res) => (
-                  <div class="kv-list">
-                    <div class="kv-key">Codec</div>
-                    <div class="kv-val">
-                      {res().codec} ({res().isLossless ? "Lossless" : "Lossy"})
-                    </div>
-                    <div class="kv-key">Sample Rate</div>
-                    <div class="kv-val">{res().sampleRateHz ?? "-"} Hz</div>
-                    <div class="kv-key">Bit Depth</div>
-                    <div class="kv-val">{res().bitsPerSample ?? "-"} bit</div>
-                    <div class="kv-key">Channels</div>
-                    <div class="kv-val">{res().channels ?? "-"}</div>
-                  </div>
-                )}
-              </Show>
-            </div>
-
-            <div class="card">
-              <h2>Hardware &lt;video&gt; via Rust StreamProxy</h2>
-              <form class="input-row" onSubmit={handleRegisterVideo}>
+                <button
+                  type="button"
+                  class="dock-icon-btn"
+                  onClick={() => void playNextInQueue()}
+                  title="Next (Ctrl+Right)"
+                >
+                  <NextIcon size={15} />
+                </button>
+              </div>
+              <div class="dock-scrub">
+                <span>{formatMs(audioState().positionMs)}</span>
                 <input
-                  class="input"
-                  placeholder="https://.../sample.mp4"
-                  value={videoUrl()}
-                  onInput={(e) => setVideoUrl(e.currentTarget.value)}
+                  type="range"
+                  min={0}
+                  max={Math.max(1, activeDurationMs())}
+                  value={Math.min(audioState().positionMs, Math.max(1, activeDurationMs()))}
+                  onInput={(e) => void audioSeekMs(Number(e.currentTarget.value))}
                 />
-                <button class="btn" type="submit">
-                  Stream
+                <span>{activeDurationMs() > 0 ? formatMs(activeDurationMs()) : "--:--"}</span>
+              </div>
+            </div>
+
+            <div class="dock-right">
+              <VolumeIcon size={15} />
+              <input
+                class="dock-volume"
+                type="range"
+                min={0}
+                max={1}
+                step={0.02}
+                value={dsp().volume}
+                onInput={(e) => void applyDsp({ volume: Number(e.currentTarget.value) })}
+              />
+              <button
+                type="button"
+                classList={{
+                  "dock-icon-btn": true,
+                  active: sidePanelOpen() && sidePanelTab() === "lyrics",
+                }}
+                onClick={() => openPanelTab("lyrics")}
+                title="Lyrics (Ctrl+L)"
+              >
+                <LyricsIcon size={15} />
+              </button>
+              <button
+                type="button"
+                classList={{
+                  "dock-icon-btn": true,
+                  active: sidePanelOpen() && sidePanelTab() === "queue",
+                }}
+                onClick={() => openPanelTab("queue")}
+                title="Up Next Queue (Ctrl+U)"
+              >
+                <QueueIcon size={15} />
+              </button>
+              <button
+                type="button"
+                class="dock-icon-btn"
+                onClick={() => setFullscreenOpen(true)}
+                title="Fullscreen Now Playing (F)"
+              >
+                <ExpandIcon size={14} />
+              </button>
+              <Show when={audioState().state === "Playing" || audioState().state === "Paused"}>
+                <button
+                  type="button"
+                  class="pill-btn"
+                  style={{ padding: "4px 10px", "font-size": "11px" }}
+                  onClick={async () => {
+                    manualStopLock = true;
+                    setAudioState(await audioStop());
+                  }}
+                >
+                  Stop
                 </button>
-              </form>
-              <Show when={videoError()}>
-                {(err) => <div class="error-text">{err()}</div>}
-              </Show>
-              <Show when={proxiedVideoUrl()}>
-                {(src) => (
-                  <>
-                    <div class="subtitle">Ticket URL: {src()}</div>
-                    <video class="video-preview" controls src={src()} />
-                  </>
-                )}
               </Show>
             </div>
-          </div>
-        </Show>
-
-        <Show when={activeTab() === "home"}>
-          <div class="header-row">
-            <div>
-              <h1>BitChord Rust Edition</h1>
-              <p class="subtitle">
-                Tauri v2 + SolidJS + Native Windows Mica &amp; Rust Audio Pipeline (Fase 1)
-              </p>
-            </div>
-          </div>
-
-          <div class="card">
-            <h2>Runtime Status</h2>
-            <Show
-              when={status()}
-              fallback={
-                <p class="subtitle">
-                  Buka melalui <code>npm run tauri dev</code> untuk koneksi Rust backend.
-                </p>
-              }
-            >
-              {(s) => (
-                <div class="kv-list">
-                  <div class="kv-key">Versi</div>
-                  <div class="kv-val">{s().version}</div>
-                  <div class="kv-key">Platform</div>
-                  <div class="kv-val">{s().platform}</div>
-                  <div class="kv-key">UI Stack</div>
-                  <div class="kv-val">{s().uiStack}</div>
-                  <div class="kv-key">Video Backend</div>
-                  <div class="kv-val">{s().videoBackend}</div>
-                  <div class="kv-key">Stream Proxy</div>
-                  <div class="kv-val">{s().streamProxyUrl}</div>
-                </div>
-              )}
-            </Show>
-          </div>
-        </Show>
-      </main>
-
-      <footer class="astra-dock">
-        <div class="dock-track">
-          <div class="dock-art">BC</div>
-          <div>
-            <div class="device-name">{nowPlayingTitle()}</div>
-            <div class="device-meta">{nowPlayingSub()}</div>
-          </div>
+          </footer>
         </div>
+      </div>
 
-        <div class="dock-center">
-          <div class="dock-controls">
-            <button
-              class="btn"
-              disabled={!audioState()?.isPlaying}
-              onClick={handleTogglePlayPause}
-            >
-              {audioState()?.isPaused ? "Resume" : audioState()?.isPlaying ? "Pause" : "Play"}
-            </button>
-            <button
-              class="dock-btn"
-              disabled={!audioState()?.isPlaying}
-              onClick={() => audioStop()}
-            >
-              Stop
-            </button>
-          </div>
+      {/* Fullscreen Now Playing Overlay */}
+      <FullscreenPlayer
+        open={fullscreenOpen()}
+        layout={fullscreenLayout()}
+        onChangeLayout={setFullscreenLayout}
+        onClose={() => setFullscreenOpen(false)}
+        track={currentTrack()}
+        audioState={audioState()}
+        lyrics={lyrics()}
+        lyricsLoading={lyricsLoading()}
+        videoUrl={resolvedPlayback()?.proxiedVideoUrl ?? null}
+        volume={dsp().volume}
+        onTogglePlay={() => void togglePlayPause()}
+        onPrev={() => void playPrevTrack()}
+        onNext={() => void playNextInQueue()}
+        onSeekMs={(ms) => void audioSeekMs(ms)}
+        onVolumeChange={(v) => void applyDsp({ volume: v })}
+      />
 
-          <div class="scrubber-row">
-            <span class="time-text">{formatMs(audioState()?.positionMs)}</span>
-            <input
-              class="scrubber"
-              type="range"
-              min="0"
-              max={audioState()?.durationMs ?? 1000}
-              value={audioState()?.positionMs ?? 0}
-              disabled={!audioState()?.isPlaying || !audioState()?.durationMs}
-              onChange={(e) => audioSeekMs(Number(e.currentTarget.value))}
-            />
-            <span class="time-text">{formatMs(audioState()?.durationMs)}</span>
-          </div>
-        </div>
+      {/* Quick Search Ctrl+K & Shortcuts Help Ctrl+/ */}
+      <QuickSearchModal
+        open={quickSearchOpen()}
+        query={searchQuery()}
+        results={searchResults()}
+        loading={searchLoading()}
+        onClose={() => setQuickSearchOpen(false)}
+        onQueryChange={setSearchQuery}
+        onSubmitSearch={() => void runSearch()}
+        onPlayTrack={(t) => void playTrack(t)}
+        onQueueTrack={addToQueue}
+      />
 
-        <div class="dock-meta" style={{ display: "flex", "align-items": "center", gap: "10px" }}>
-          <span>Vol {Math.round(dsp().volume * 100)}%</span>
-          <input
-            class="vol-slider"
-            type="range"
-            min="0"
-            max="1"
-            step="0.01"
-            disabled={dsp().bitPerfect}
-            value={dsp().volume}
-            onInput={(e) => pushDspUpdate({ ...dsp(), volume: Number(e.currentTarget.value) })}
-          />
-        </div>
-      </footer>
+      <ShortcutsModal
+        open={shortcutsOpen()}
+        onClose={() => setShortcutsOpen(false)}
+      />
     </div>
   );
 }
+
+export default App;

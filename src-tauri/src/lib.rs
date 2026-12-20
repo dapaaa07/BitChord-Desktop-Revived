@@ -6,8 +6,8 @@ use bitchord_core::{
     AudioOutputMode, EngineStatus, ProxyStreamSpec, StreamProxy, TrackProbeResult,
 };
 use bitchord_innertube::{
-    client::extract_sapisid, BotGuardBridge, InnerTubeClient, PlayerClientProfile,
-    PlayerResolveResult, PoTokenPair, SearchTrackResult,
+    client::extract_sapisid, fetch_lrclib_lyrics, BotGuardBridge, HomeShelf, InnerTubeClient,
+    LyricsResult, PlayerClientProfile, PlayerResolveResult, PoTokenPair, SearchTrackResult,
 };
 use serde::Serialize;
 use std::{path::PathBuf, sync::Arc, time::Duration};
@@ -360,6 +360,59 @@ async fn yt_search_songs(
 }
 
 #[tauri::command]
+async fn yt_get_home_shelves(
+    state: State<'_, AppState>,
+    browse_id: Option<String>,
+) -> Result<Vec<HomeShelf>, String> {
+    let target = browse_id.as_deref().unwrap_or("FEmusic_home");
+    let vd = ensure_visitor_data(&state, false).await.ok();
+    let cookie = state.youtube_cookie.read().await.clone();
+    state
+        .innertube
+        .browse_shelves(target, vd.as_deref(), cookie.as_deref())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn yt_get_up_next(
+    state: State<'_, AppState>,
+    video_id: String,
+) -> Result<Vec<SearchTrackResult>, String> {
+    let vd = ensure_visitor_data(&state, false).await.ok();
+    let cookie = state.youtube_cookie.read().await.clone();
+    state
+        .innertube
+        .fetch_up_next(&video_id, vd.as_deref(), cookie.as_deref())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn lyrics_get(
+    state: State<'_, AppState>,
+    title: String,
+    artist: String,
+    duration_ms: Option<u64>,
+) -> Result<LyricsResult, String> {
+    fetch_lrclib_lyrics(state.innertube.http_client(), &title, &artist, duration_ms)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn set_window_theme(app: AppHandle, dark: bool) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window_vibrancy::clear_mica(&window);
+        let _ = window_vibrancy::apply_mica(&window, Some(dark));
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = (app, dark);
+    Ok(())
+}
+
+#[tauri::command]
 async fn yt_mint_potoken(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -610,8 +663,12 @@ pub fn run() {
             yt_complete_signin,
             yt_signout,
             yt_search_songs,
+            yt_get_home_shelves,
+            yt_get_up_next,
             yt_mint_potoken,
             yt_resolve_and_proxy,
+            lyrics_get,
+            set_window_theme,
         ])
         .run(tauri::generate_context!())
         .expect("error while running BitChord Desktop");

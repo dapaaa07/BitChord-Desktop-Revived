@@ -106,6 +106,13 @@ pub struct SearchTrackResult {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct HomeShelf {
+    pub title: String,
+    pub items: Vec<SearchTrackResult>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct StreamFormatInfo {
     pub itag: u64,
     pub mime_type: String,
@@ -162,6 +169,10 @@ impl InnerTubeClient {
             web_config_lock: Mutex::new(()),
             cipher_solver: Mutex::new(None),
         })
+    }
+
+    pub fn http_client(&self) -> &reqwest::Client {
+        &self.http
     }
 
     async fn get_cipher_solver(&self) -> Result<Arc<EjsCipherSolver>, String> {
@@ -266,28 +277,20 @@ impl InnerTubeClient {
         find_visitor_data(&json).ok_or(InnerTubeError::MissingVisitorData)
     }
 
-    /// Searches YouTube Music songs via `WEB_REMIX` (`/youtubei/v1/search`).
-    pub async fn search_songs(
-        &self,
-        query: &str,
-        visitor_data: Option<&str>,
-        cookie: Option<&str>,
-    ) -> Result<Vec<SearchTrackResult>, InnerTubeError> {
+    fn build_web_remix_context(visitor_data: Option<&str>) -> Value {
         let profile = PlayerClientProfile::WebRemix;
-        let payload = json!({
-            "context": {
-                "client": {
-                    "clientName": profile.client_name(),
-                    "clientVersion": profile.client_version(),
-                    "hl": "en",
-                    "gl": "US",
-                    "visitorData": visitor_data
-                }
-            },
-            "query": query,
-            "params": "EgWKAQIIAWoMEAMQBBAJEAoQBRAV"
-        });
+        json!({
+            "client": {
+                "clientName": profile.client_name(),
+                "clientVersion": profile.client_version(),
+                "hl": "en",
+                "gl": "US",
+                "visitorData": visitor_data
+            }
+        })
+    }
 
+    fn build_web_remix_headers(visitor_data: Option<&str>, cookie: Option<&str>) -> HeaderMap {
         let mut headers = HeaderMap::new();
         headers.insert(USER_AGENT, HeaderValue::from_static(WEB_USER_AGENT));
         headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
@@ -308,6 +311,22 @@ impl InnerTubeClient {
             }
         }
         apply_auth_headers(&mut headers, cookie, MUSIC_ORIGIN);
+        headers
+    }
+
+    /// Searches YouTube Music songs via `WEB_REMIX` (`/youtubei/v1/search`).
+    pub async fn search_songs(
+        &self,
+        query: &str,
+        visitor_data: Option<&str>,
+        cookie: Option<&str>,
+    ) -> Result<Vec<SearchTrackResult>, InnerTubeError> {
+        let payload = json!({
+            "context": Self::build_web_remix_context(visitor_data),
+            "query": query,
+            "params": "EgWKAQIIAWoMEAMQBBAJEAoQBRAV"
+        });
+        let headers = Self::build_web_remix_headers(visitor_data, cookie);
 
         let resp = self
             .http
@@ -330,6 +349,82 @@ impl InnerTubeClient {
         let mut tracks = Vec::new();
         collect_music_items(&val, &mut tracks);
         tracks.truncate(20);
+        Ok(tracks)
+    }
+
+    /// Fetches Home or Explore shelves (`FEmusic_home` / `FEmusic_explore`) from YouTube Music.
+    pub async fn browse_shelves(
+        &self,
+        browse_id: &str,
+        visitor_data: Option<&str>,
+        cookie: Option<&str>,
+    ) -> Result<Vec<HomeShelf>, InnerTubeError> {
+        let payload = json!({
+            "context": Self::build_web_remix_context(visitor_data),
+            "browseId": browse_id
+        });
+        let headers = Self::build_web_remix_headers(visitor_data, cookie);
+
+        let resp = self
+            .http
+            .post(format!("{MUSIC_BASE}/browse?prettyPrint=false"))
+            .headers(headers)
+            .json(&payload)
+            .send()
+            .await?;
+
+        let status = resp.status();
+        let text = resp.text().await?;
+        if !status.is_success() {
+            return Err(InnerTubeError::Status {
+                status: status.as_u16(),
+                body: text,
+            });
+        }
+
+        let val: Value = serde_json::from_str(&text)?;
+        let mut shelves = Vec::new();
+        collect_shelves(&val, &mut shelves);
+        Ok(shelves)
+    }
+
+    /// Fetches Up Next / Radio queue (`RDAMVM<video_id>`) from YouTube Music `next`.
+    pub async fn fetch_up_next(
+        &self,
+        video_id: &str,
+        visitor_data: Option<&str>,
+        cookie: Option<&str>,
+    ) -> Result<Vec<SearchTrackResult>, InnerTubeError> {
+        let playlist_id = format!("RDAMVM{video_id}");
+        let payload = json!({
+            "context": Self::build_web_remix_context(visitor_data),
+            "videoId": video_id,
+            "playlistId": playlist_id,
+            "isAudioOnly": true
+        });
+        let headers = Self::build_web_remix_headers(visitor_data, cookie);
+
+        let resp = self
+            .http
+            .post(format!("{MUSIC_BASE}/next?prettyPrint=false"))
+            .headers(headers)
+            .json(&payload)
+            .send()
+            .await?;
+
+        let status = resp.status();
+        let text = resp.text().await?;
+        if !status.is_success() {
+            return Err(InnerTubeError::Status {
+                status: status.as_u16(),
+                body: text,
+            });
+        }
+
+        let val: Value = serde_json::from_str(&text)?;
+        let mut tracks = Vec::new();
+        collect_playlist_panel_items(&val, &mut tracks);
+        tracks.truncate(30);
         Ok(tracks)
     }
 
@@ -861,6 +956,215 @@ fn parse_music_list_item(renderer: &Value) -> Option<SearchTrackResult> {
     })
 }
 
+fn collect_shelves(val: &Value, out: &mut Vec<HomeShelf>) {
+    match val {
+        Value::Object(map) => {
+            if let Some(carousel) = map.get("musicCarouselShelfRenderer") {
+                if let Some(shelf) = parse_carousel_shelf(carousel) {
+                    if !shelf.items.is_empty() {
+                        out.push(shelf);
+                    }
+                }
+            }
+            if let Some(music_shelf) = map.get("musicShelfRenderer") {
+                if let Some(shelf) = parse_music_shelf(music_shelf) {
+                    if !shelf.items.is_empty() {
+                        out.push(shelf);
+                    }
+                }
+            }
+            for v in map.values() {
+                collect_shelves(v, out);
+            }
+        }
+        Value::Array(arr) => {
+            for v in arr {
+                collect_shelves(v, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn parse_carousel_shelf(carousel: &Value) -> Option<HomeShelf> {
+    let title = carousel
+        .pointer("/header/musicCarouselShelfBasicHeaderRenderer/title/runs/0/text")
+        .and_then(|v| v.as_str())
+        .unwrap_or("Recommended")
+        .to_string();
+
+    let contents = carousel.get("contents")?.as_array()?;
+    let mut items = Vec::new();
+    for entry in contents {
+        let track = entry
+            .get("musicTwoRowItemRenderer")
+            .and_then(parse_music_two_row_item)
+            .or_else(|| {
+                entry
+                    .get("musicResponsiveListItemRenderer")
+                    .and_then(parse_music_list_item)
+            });
+        if let Some(t) = track {
+            if !items.iter().any(|existing: &SearchTrackResult| existing.video_id == t.video_id) {
+                items.push(t);
+            }
+        }
+    }
+    Some(HomeShelf { title, items })
+}
+
+fn parse_music_shelf(shelf: &Value) -> Option<HomeShelf> {
+    let title = shelf
+        .pointer("/title/runs/0/text")
+        .and_then(|v| v.as_str())
+        .unwrap_or("Picks")
+        .to_string();
+
+    let contents = shelf.get("contents")?.as_array()?;
+    let mut items = Vec::new();
+    for entry in contents {
+        let track = entry
+            .get("musicResponsiveListItemRenderer")
+            .and_then(parse_music_list_item)
+            .or_else(|| {
+                entry
+                    .get("musicTwoRowItemRenderer")
+                    .and_then(parse_music_two_row_item)
+            });
+        if let Some(t) = track {
+            if !items.iter().any(|existing: &SearchTrackResult| existing.video_id == t.video_id) {
+                items.push(t);
+            }
+        }
+    }
+    Some(HomeShelf { title, items })
+}
+
+fn parse_music_two_row_item(renderer: &Value) -> Option<SearchTrackResult> {
+    let video_id = renderer
+        .pointer("/navigationEndpoint/watchEndpoint/videoId")
+        .or_else(|| {
+            renderer.pointer(
+                "/thumbnailOverlay/musicItemThumbnailOverlayRenderer/content/musicPlayButtonRenderer/playNavigationEndpoint/watchEndpoint/videoId",
+            )
+        })
+        .and_then(|v| v.as_str())?
+        .to_string();
+
+    let title = renderer
+        .pointer("/title/runs/0/text")
+        .and_then(|v| v.as_str())
+        .unwrap_or("Unknown Title")
+        .to_string();
+
+    let subtitle_parts: Vec<&str> = renderer
+        .pointer("/subtitle/runs")
+        .and_then(|v| v.as_array())
+        .map(|runs| {
+            runs.iter()
+                .filter_map(|r| r.get("text").and_then(|t| t.as_str()))
+                .map(str::trim)
+                .filter(|s| {
+                    !s.is_empty()
+                        && *s != "•"
+                        && *s != "·"
+                        && !matches!(
+                            s.to_ascii_lowercase().as_str(),
+                            "song" | "video" | "single" | "ep" | "album"
+                        )
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let artist = if subtitle_parts.is_empty() {
+        "YouTube Music".to_string()
+    } else {
+        subtitle_parts[0].to_string()
+    };
+
+    let thumbnail_url = renderer
+        .pointer("/thumbnailRenderer/musicThumbnailRenderer/thumbnail/thumbnails")
+        .and_then(|v| v.as_array())
+        .and_then(|arr| arr.last())
+        .and_then(|t| t.get("url"))
+        .and_then(|u| u.as_str())
+        .map(|s| s.to_string());
+
+    Some(SearchTrackResult {
+        video_id,
+        title,
+        artist,
+        duration: None,
+        thumbnail_url,
+    })
+}
+
+fn collect_playlist_panel_items(val: &Value, out: &mut Vec<SearchTrackResult>) {
+    match val {
+        Value::Object(map) => {
+            if let Some(renderer) = map.get("playlistPanelVideoRenderer") {
+                if let Some(track) = parse_playlist_panel_item(renderer) {
+                    if !out.iter().any(|t| t.video_id == track.video_id) {
+                        out.push(track);
+                    }
+                }
+            }
+            for v in map.values() {
+                collect_playlist_panel_items(v, out);
+            }
+        }
+        Value::Array(arr) => {
+            for v in arr {
+                collect_playlist_panel_items(v, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn parse_playlist_panel_item(renderer: &Value) -> Option<SearchTrackResult> {
+    let video_id = renderer
+        .get("videoId")
+        .or_else(|| renderer.pointer("/navigationEndpoint/watchEndpoint/videoId"))
+        .and_then(|v| v.as_str())?
+        .to_string();
+
+    let title = renderer
+        .pointer("/title/runs/0/text")
+        .and_then(|v| v.as_str())
+        .unwrap_or("Unknown Title")
+        .to_string();
+
+    let artist = renderer
+        .pointer("/longBylineText/runs/0/text")
+        .or_else(|| renderer.pointer("/shortBylineText/runs/0/text"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("Unknown Artist")
+        .to_string();
+
+    let duration = renderer
+        .pointer("/lengthText/runs/0/text")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+
+    let thumbnail_url = renderer
+        .pointer("/thumbnail/thumbnails")
+        .and_then(|v| v.as_array())
+        .and_then(|arr| arr.last())
+        .and_then(|t| t.get("url"))
+        .and_then(|u| u.as_str())
+        .map(|s| s.to_string());
+
+    Some(SearchTrackResult {
+        video_id,
+        title,
+        artist,
+        duration,
+        thumbnail_url,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -884,6 +1188,52 @@ mod tests {
             extract_sapisid("PREF=tz=Asia.Jakarta; __Secure-3PAPISID=xyz123; SID=abc"),
             Some("xyz123")
         );
+    }
+
+    #[test]
+    fn parses_home_carousel_and_playlist_panel_items() {
+        let home_sample = json!({
+            "musicCarouselShelfRenderer": {
+                "header": {
+                    "musicCarouselShelfBasicHeaderRenderer": {
+                        "title": { "runs": [{ "text": "Quick picks" }] }
+                    }
+                },
+                "contents": [{
+                    "musicTwoRowItemRenderer": {
+                        "title": { "runs": [{ "text": "Midnight City" }] },
+                        "subtitle": { "runs": [{ "text": "Song" }, { "text": " • " }, { "text": "M83" }] },
+                        "navigationEndpoint": { "watchEndpoint": { "videoId": "dX3k_QDnzHE" } },
+                        "thumbnailRenderer": {
+                            "musicThumbnailRenderer": {
+                                "thumbnail": { "thumbnails": [{ "url": "https://example.com/art.jpg" }] }
+                            }
+                        }
+                    }
+                }]
+            }
+        });
+        let mut shelves = Vec::new();
+        collect_shelves(&home_sample, &mut shelves);
+        assert_eq!(shelves.len(), 1);
+        assert_eq!(shelves[0].title, "Quick picks");
+        assert_eq!(shelves[0].items[0].video_id, "dX3k_QDnzHE");
+        assert_eq!(shelves[0].items[0].artist, "M83");
+
+        let next_sample = json!({
+            "playlistPanelVideoRenderer": {
+                "videoId": "abc123",
+                "title": { "runs": [{ "text": "Next Track" }] },
+                "longBylineText": { "runs": [{ "text": "Artist X" }] },
+                "lengthText": { "runs": [{ "text": "3:45" }] },
+                "thumbnail": { "thumbnails": [{ "url": "https://example.com/next.jpg" }] }
+            }
+        });
+        let mut queue = Vec::new();
+        collect_playlist_panel_items(&next_sample, &mut queue);
+        assert_eq!(queue.len(), 1);
+        assert_eq!(queue[0].title, "Next Track");
+        assert_eq!(queue[0].duration.as_deref(), Some("3:45"));
     }
 
     #[tokio::test]
