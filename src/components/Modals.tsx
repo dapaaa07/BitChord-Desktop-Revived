@@ -1,4 +1,4 @@
-import { For, Show, createEffect } from "solid-js";
+import { For, Show, createEffect, createSignal } from "solid-js";
 import type { SearchTrackResult } from "../lib/tauri";
 import { PlayIcon, PlusIcon, SearchIcon } from "./Icons";
 import { TrackArt } from "./TrackArt";
@@ -146,6 +146,124 @@ export function ShortcutsModal(props: ShortcutsModalProps) {
               )}
             </For>
           </div>
+        </div>
+      </div>
+    </Show>
+  );
+}
+
+interface NewPlaylistModalProps {
+  open: boolean;
+  onClose: () => void;
+  onCreate: (name: string) => void;
+}
+
+export function NewPlaylistModal(props: NewPlaylistModalProps) {
+  const [name, setName] = createSignal("");
+  let inputRef: HTMLInputElement | undefined;
+
+  createEffect(() => {
+    if (props.open) {
+      setName("");
+      queueMicrotask(() => inputRef?.focus());
+    }
+  });
+
+  return (
+    <Show when={props.open}>
+      <div class="modal-backdrop" onClick={props.onClose}>
+        <div class="shortcuts-modal" onClick={(e) => e.stopPropagation()}>
+          <div class="shortcuts-header">
+            <h3>New Playlist</h3>
+            <button type="button" class="pill-btn" onClick={props.onClose}>
+              Cancel
+            </button>
+          </div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const clean = name().trim();
+              if (!clean) return;
+              props.onCreate(clean);
+              props.onClose();
+            }}
+            style={{ display: "flex", "flex-direction": "column", gap: "12px" }}
+          >
+            <div class="search-input-wrap">
+              <input
+                ref={inputRef}
+                type="text"
+                value={name()}
+                onInput={(e) => setName(e.currentTarget.value)}
+                placeholder="Playlist name (e.g. Late Night Mix)"
+              />
+            </div>
+            <button type="submit" class="pill-btn primary">
+              Create Playlist
+            </button>
+          </form>
+        </div>
+      </div>
+    </Show>
+  );
+}
+
+interface ImportPlaylistModalProps {
+  open: boolean;
+  onClose: () => void;
+  onImportByQuery: (name: string, query: string) => void;
+}
+
+export function ImportSpotifyModal(props: ImportPlaylistModalProps) {
+  const [linkOrQuery, setLinkOrQuery] = createSignal("");
+  const [playlistName, setPlaylistName] = createSignal("");
+
+  return (
+    <Show when={props.open}>
+      <div class="modal-backdrop" onClick={props.onClose}>
+        <div class="shortcuts-modal" onClick={(e) => e.stopPropagation()}>
+          <div class="shortcuts-header">
+            <h3>Import Playlist</h3>
+            <button type="button" class="pill-btn" onClick={props.onClose}>
+              Cancel
+            </button>
+          </div>
+          <p class="secondary" style={{ "font-size": "12.5px", margin: "0 0 12px" }}>
+            Paste a playlist link or type a playlist theme/vibe to auto-populate tracks from YouTube Music.
+          </p>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const q = linkOrQuery().trim();
+              if (!q) return;
+              const title = playlistName().trim() || "Imported Mix";
+              props.onImportByQuery(title, q);
+              setLinkOrQuery("");
+              setPlaylistName("");
+              props.onClose();
+            }}
+            style={{ display: "flex", "flex-direction": "column", gap: "10px" }}
+          >
+            <div class="search-input-wrap">
+              <input
+                type="text"
+                value={playlistName()}
+                onInput={(e) => setPlaylistName(e.currentTarget.value)}
+                placeholder="Playlist title (optional)"
+              />
+            </div>
+            <div class="search-input-wrap">
+              <input
+                type="text"
+                value={linkOrQuery()}
+                onInput={(e) => setLinkOrQuery(e.currentTarget.value)}
+                placeholder="Spotify URL or artist/mood query..."
+              />
+            </div>
+            <button type="submit" class="pill-btn primary">
+              Build Playlist
+            </button>
+          </form>
         </div>
       </div>
     </Show>

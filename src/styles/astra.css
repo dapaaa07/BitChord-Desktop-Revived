@@ -381,6 +381,291 @@ input[type="search"] {
   opacity: 0.72;
 }
 
+.sidebar-playlists-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sidebar-pl-count {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--secondary);
+}
+
+/* Original BitChord Library View */
+.library-page {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.library-header-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.library-header-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px;
+}
+
+.library-heading {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+.library-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--card-inset);
+  border: 1px solid var(--card-edge);
+}
+
+.library-tabs button {
+  padding: 6px 14px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 140ms ease;
+}
+
+.library-tabs button:hover {
+  color: var(--fg);
+}
+
+.library-tabs button.active {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.library-header-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.library-search-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  height: 34px;
+  width: 180px;
+  border-radius: 999px;
+  background: var(--search-surface);
+  border: 1px solid var(--card-edge);
+  color: var(--secondary);
+}
+
+.library-search-pill input {
+  width: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--fg);
+  font-size: 12.5px;
+}
+
+.library-sort-pill {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--card-edge);
+  background: var(--card-inset);
+  color: var(--fg);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.library-sort-pill:hover {
+  background: var(--row-hover);
+}
+
+/* 4 Listening Stats Bento Cards */
+.stats-bento-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+@media (max-width: 1060px) {
+  .stats-bento-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.stat-bento-card {
+  border-radius: 16px;
+  padding: 16px 18px;
+  border: 1px solid var(--card-edge);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 110px;
+  justify-content: space-between;
+}
+
+.stat-bento-card.tone-teal {
+  background: radial-gradient(circle at 30% 25%, rgba(22, 130, 146, 0.56), rgba(19, 25, 31, 0.94));
+}
+
+.stat-bento-card.tone-taupe {
+  background: radial-gradient(circle at 30% 25%, rgba(112, 97, 81, 0.52), rgba(22, 22, 24, 0.94));
+}
+
+.stat-bento-card.tone-ocean {
+  background: radial-gradient(circle at 35% 25%, rgba(16, 118, 138, 0.58), rgba(17, 23, 29, 0.94));
+}
+
+.stat-bento-card.tone-slate {
+  background: radial-gradient(circle at 35% 25%, rgba(74, 77, 84, 0.45), rgba(18, 19, 22, 0.95));
+}
+
+:root[data-theme="light"] .stat-bento-card.tone-teal {
+  background: radial-gradient(circle at 30% 25%, rgba(22, 163, 184, 0.24), #ffffff);
+}
+
+:root[data-theme="light"] .stat-bento-card.tone-taupe {
+  background: radial-gradient(circle at 30% 25%, rgba(168, 145, 119, 0.24), #ffffff);
+}
+
+:root[data-theme="light"] .stat-bento-card.tone-ocean {
+  background: radial-gradient(circle at 35% 25%, rgba(14, 148, 175, 0.24), #ffffff);
+}
+
+:root[data-theme="light"] .stat-bento-card.tone-slate {
+  background: radial-gradient(circle at 35% 25%, rgba(148, 163, 184, 0.24), #ffffff);
+}
+
+.stat-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.stat-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+:root[data-theme="light"] .stat-label {
+  color: var(--secondary);
+}
+
+.stat-brand-mark {
+  opacity: 0.9;
+}
+
+.stat-value {
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stat-sub {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.65);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root[data-theme="light"] .stat-sub {
+  color: var(--secondary);
+}
+
+/* Action & Playlist Square Grid */
+.library-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 184px));
+  gap: 18px;
+}
+
+.library-square-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.library-action-box {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 14px;
+  border: 1px solid var(--card-edge);
+  background: var(--card-fill);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background 140ms ease;
+}
+
+.library-square-card:hover .library-action-box {
+  transform: translateY(-2px);
+  background: var(--row-hover);
+}
+
+.library-action-box.has-art img,
+.library-action-box.has-art .track-art-fallback {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Google Sign-in CTA Footer inside Library */
+.library-signin-cta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 28px 16px 12px;
+  text-align: center;
+}
+
+.library-signin-cta p {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--secondary);
+}
+
+.library-signin-btn {
+  padding: 10px 28px;
+  border: none;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 120ms ease, filter 120ms ease;
+}
+
+.library-signin-btn:hover {
+  transform: scale(1.03);
+  filter: brightness(0.95);
+}
+
 .sidebar-engine-row {
   display: flex;
   flex-direction: column;

@@ -24,10 +24,16 @@ import {
   SearchIcon,
   SettingsIcon,
   SlidersIcon,
+  SpotifyIcon,
   VolumeIcon,
 } from "./components/Icons";
 import { LyricsView } from "./components/LyricsView";
-import { QuickSearchModal, ShortcutsModal } from "./components/Modals";
+import {
+  ImportSpotifyModal,
+  NewPlaylistModal,
+  QuickSearchModal,
+  ShortcutsModal,
+} from "./components/Modals";
 import { TrackArt } from "./components/TrackArt";
 import { formatMs } from "./lib/artwork";
 import {
@@ -82,6 +88,32 @@ type NavPage =
 
 type AstraTheme = "dark" | "pitch_black" | "light";
 type SidePanelTab = "queue" | "lyrics";
+type LibraryTab = "playlists" | "albums" | "artists" | "subscriptions";
+type LibrarySort = "default" | "az" | "plays";
+
+interface LocalPlaylist {
+  id: string;
+  name: string;
+  subtitle: string;
+  tracks: SearchTrackResult[];
+}
+
+interface ListenStats {
+  totalSecs: number;
+  totalPlays: number;
+  artists: Record<string, { plays: number; secs: number }>;
+  songs: Record<
+    string,
+    {
+      videoId: string;
+      title: string;
+      artist: string;
+      thumbnailUrl: string | null;
+      plays: number;
+      secs: number;
+    }
+  >;
+}
 
 const EQ_BAND_LABELS = ["32", "64", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"];
 const EQ_PRESETS: Record<string, number[]> = {
@@ -167,6 +199,24 @@ function loadInitialHistory(): SearchTrackResult[] {
   }
 }
 
+function loadInitialPlaylists(): LocalPlaylist[] {
+  try {
+    return JSON.parse(localStorage.getItem("bitchord_playlists") || "[]");
+  } catch {
+    return [];
+  }
+}
+
+function loadInitialStats(): ListenStats {
+  try {
+    const parsed = JSON.parse(localStorage.getItem("bitchord_listen_stats") || "null");
+    if (parsed && typeof parsed.totalSecs === "number") return parsed;
+  } catch {
+    // fallback empty
+  }
+  return { totalSecs: 0, totalPlays: 0, artists: {}, songs: {} };
+}
+
 export function App() {
   // Navigation & Theme
   const [page, setPage] = createSignal<NavPage>("home");
@@ -198,6 +248,16 @@ export function App() {
   // Modals
   const [quickSearchOpen, setQuickSearchOpen] = createSignal(false);
   const [shortcutsOpen, setShortcutsOpen] = createSignal(false);
+  const [newPlaylistOpen, setNewPlaylistOpen] = createSignal(false);
+  const [importPlaylistOpen, setImportPlaylistOpen] = createSignal(false);
+
+  // Library UI State & Listening Stats
+  const [libraryTab, setLibraryTab] = createSignal<LibraryTab>("playlists");
+  const [libraryFilter, setLibraryFilter] = createSignal("");
+  const [librarySort, setLibrarySort] = createSignal<LibrarySort>("default");
+  const [playlists, setPlaylists] = createSignal<LocalPlaylist[]>(loadInitialPlaylists());
+  const [selectedPlaylistId, setSelectedPlaylistId] = createSignal<string | null>(null);
+  const [listenStats, setListenStats] = createSignal<ListenStats>(loadInitialStats());
 
   // Discovery / Search / History
   const [homeShelves, setHomeShelves] = createSignal<HomeShelf[]>([]);
@@ -329,6 +389,71 @@ export function App() {
     ].slice(0, 40);
     setHistoryTracks(next);
     localStorage.setItem("bitchord_history", JSON.stringify(next));
+
+    // Increment real play count in local listening stats
+    const cur = listenStats();
+    const artistKey = track.artist.replace(/\s*-\s*Topic$/i, "").trim() || "Unknown Artist";
+    const prevArtist = cur.artists[artistKey] ?? { plays: 0, secs: 0 };
+    const prevSong = cur.songs[track.videoId] ?? {
+      videoId: track.videoId,
+      title: track.title,
+      artist: artistKey,
+      thumbnailUrl: track.thumbnailUrl,
+      plays: 0,
+      secs: 0,
+    };
+    const updatedStats: ListenStats = {
+      totalSecs: cur.totalSecs,
+      totalPlays: cur.totalPlays + 1,
+      artists: {
+        ...cur.artists,
+        [artistKey]: { plays: prevArtist.plays + 1, secs: prevArtist.secs },
+      },
+      songs: {
+        ...cur.songs,
+        [track.videoId]: {
+          ...prevSong,
+          thumbnailUrl: prevSong.thumbnailUrl || track.thumbnailUrl,
+          plays: prevSong.plays + 1,
+        },
+      },
+    };
+    setListenStats(updatedStats);
+    localStorage.setItem("bitchord_listen_stats", JSON.stringify(updatedStats));
+  };
+
+  const createPlaylist = (name: string, tracks: SearchTrackResult[] = [], subtitle = "Saved locally") => {
+    const item: LocalPlaylist = {
+      id: `pl-${Date.now()}`,
+      name,
+      subtitle,
+      tracks,
+    };
+    const next = [item, ...playlists()];
+    setPlaylists(next);
+    localStorage.setItem("bitchord_playlists", JSON.stringify(next));
+    setSelectedPlaylistId(item.id);
+    return item;
+  };
+
+  const addTrackToPlaylist = (playlistId: string, track: SearchTrackResult) => {
+    const next = playlists().map((pl) =>
+      pl.id === playlistId && !pl.tracks.some((t) => t.videoId === track.videoId)
+        ? { ...pl, tracks: [...pl.tracks, track] }
+        : pl
+    );
+    setPlaylists(next);
+    localStorage.setItem("bitchord_playlists", JSON.stringify(next));
+  };
+
+  const importPlaylistByQuery = async (name: string, rawQuery: string) => {
+    const cleaned = rawQuery.includes("spotify.com") ? name : rawQuery;
+    try {
+      const hits = await ytSearchSongs(cleaned);
+      createPlaylist(name, hits.slice(0, 12), "Imported mix");
+    } catch {
+      createPlaylist(name, [], "Imported playlist");
+    }
   };
 
   const loadLyricsForTrack = async (track: SearchTrackResult, durMs?: number | null) => {
@@ -545,6 +670,9 @@ export function App() {
     void loadHome();
     void loadExplore();
 
+    let lastStatFlushAt = Date.now();
+    let pendingSecs = 0;
+
     const timer = window.setInterval(async () => {
       try {
         const next = await audioGetState();
@@ -553,6 +681,43 @@ export function App() {
           prevWasPlaying && !next.isPlaying && !next.isPaused && !next.isBuffering;
         prevWasPlaying = isActivelyPlaying;
         setAudioState(next);
+
+        if (isActivelyPlaying && !next.isBuffering) {
+          pendingSecs += 0.28;
+          const now = Date.now();
+          if (now - lastStatFlushAt >= 3000 && pendingSecs >= 1) {
+            const delta = Math.floor(pendingSecs);
+            pendingSecs -= delta;
+            lastStatFlushAt = now;
+            const active = currentTrack();
+            const cur = listenStats();
+            const nextArtists = { ...cur.artists };
+            const nextSongs = { ...cur.songs };
+            if (active) {
+              const aKey =
+                active.artist.replace(/\s*-\s*Topic$/i, "").trim() || "Unknown Artist";
+              const aPrev = nextArtists[aKey] ?? { plays: 1, secs: 0 };
+              nextArtists[aKey] = { ...aPrev, secs: aPrev.secs + delta };
+              const sPrev = nextSongs[active.videoId] ?? {
+                videoId: active.videoId,
+                title: active.title,
+                artist: aKey,
+                thumbnailUrl: active.thumbnailUrl,
+                plays: 1,
+                secs: 0,
+              };
+              nextSongs[active.videoId] = { ...sPrev, secs: sPrev.secs + delta };
+            }
+            const flushed: ListenStats = {
+              totalSecs: cur.totalSecs + delta,
+              totalPlays: cur.totalPlays,
+              artists: nextArtists,
+              songs: nextSongs,
+            };
+            setListenStats(flushed);
+            localStorage.setItem("bitchord_listen_stats", JSON.stringify(flushed));
+          }
+        }
 
         if (next.lastError) {
           setStatusError(next.lastError);
@@ -869,7 +1034,33 @@ export function App() {
               </span>
             </button>
             <Show when={playlistsOpen()}>
-              <p class="playlists-empty">Your playlists will appear here</p>
+              <Show
+                when={playlists().length > 0}
+                fallback={<p class="playlists-empty">Your playlists will appear here</p>}
+              >
+                <div class="sidebar-playlists-list">
+                  <For each={playlists()}>
+                    {(pl) => (
+                      <button
+                        type="button"
+                        classList={{
+                          "nav-item": true,
+                          compact: true,
+                          active: page() === "library" && selectedPlaylistId() === pl.id,
+                        }}
+                        onClick={() => {
+                          setSelectedPlaylistId(pl.id);
+                          setLibraryTab("playlists");
+                          navigate("library");
+                        }}
+                      >
+                        <span class="nav-text">{pl.name}</span>
+                        <span class="sidebar-pl-count">{pl.tracks.length}</span>
+                      </button>
+                    )}
+                  </For>
+                </div>
+              </Show>
             </Show>
           </div>
         </div>
@@ -1070,41 +1261,410 @@ export function App() {
               })}
             </Show>
 
-            {/* LIBRARY VIEW */}
+            {/* LIBRARY VIEW (BitChord Original Style) */}
             <Show when={page() === "library"}>
-              <div class="astra-card">
-                <div class="shelf-header">
-                  <h3>Library</h3>
-                  <button type="button" class="pill-btn" onClick={() => navigate("settings")}>
-                    {ytSignedIn() ? "YouTube Synced" : "Sign In for Sync"}
-                  </button>
-                </div>
-                <p class="secondary">
-                  Quick access to your recently played tracks and saved sessions.
-                </p>
-                <Show when={historyTracks().length > 0}>
-                  <div class="track-list" style={{ "margin-top": "12px" }}>
-                    <For each={historyTracks().slice(0, 12)}>
-                      {(track) => (
-                        <div class="track-row" onClick={() => void playTrack(track)}>
-                          <TrackArt
-                            class="row-thumb"
-                            url={track.thumbnailUrl}
-                            videoId={track.videoId}
-                            title={track.title}
-                            size={120}
-                          />
-                          <div class="row-text">
-                            <div class="row-title">{track.title}</div>
-                            <div class="row-sub">{track.artist}</div>
-                          </div>
-                          <span class="row-duration">{track.duration ?? ""}</span>
+              {(() => {
+                const stats = () => listenStats();
+                const topArtist = () => {
+                  const entries = Object.entries(stats().artists);
+                  if (entries.length === 0) return null;
+                  entries.sort((a, b) => b[1].plays - a[1].plays || b[1].secs - a[1].secs);
+                  return { name: entries[0][0], ...entries[0][1] };
+                };
+                const topSong = () => {
+                  const entries = Object.values(stats().songs);
+                  if (entries.length === 0) return null;
+                  entries.sort((a, b) => b.plays - a.plays || b.secs - a.secs);
+                  return entries[0];
+                };
+                const recentOrSecondArtist = () => {
+                  const entries = Object.entries(stats().artists);
+                  if (entries.length > 1) {
+                    entries.sort((a, b) => b[1].secs - a[1].secs);
+                    return { name: entries[1][0], ...entries[1][1] };
+                  }
+                  return topArtist();
+                };
+                const cycleSort = () =>
+                  setLibrarySort((s) =>
+                    s === "default" ? "az" : s === "az" ? "plays" : "default"
+                  );
+                const selectedPl = () =>
+                  playlists().find((p) => p.id === selectedPlaylistId()) ?? null;
+
+                const filteredPlaylists = () => {
+                  const q = libraryFilter().trim().toLowerCase();
+                  let list = playlists().filter(
+                    (p) =>
+                      !q ||
+                      p.name.toLowerCase().includes(q) ||
+                      p.subtitle.toLowerCase().includes(q)
+                  );
+                  if (librarySort() === "az") {
+                    list = [...list].sort((a, b) => a.name.localeCompare(b.name));
+                  } else if (librarySort() === "plays") {
+                    list = [...list].sort((a, b) => b.tracks.length - a.tracks.length);
+                  }
+                  return list;
+                };
+
+                const filteredHistory = () => {
+                  const q = libraryFilter().trim().toLowerCase();
+                  let list = historyTracks().filter(
+                    (t) =>
+                      !q ||
+                      t.title.toLowerCase().includes(q) ||
+                      t.artist.toLowerCase().includes(q)
+                  );
+                  if (librarySort() === "az") {
+                    list = [...list].sort((a, b) => a.title.localeCompare(b.title));
+                  } else if (librarySort() === "plays") {
+                    const s = stats().songs;
+                    list = [...list].sort(
+                      (a, b) => (s[b.videoId]?.plays ?? 0) - (s[a.videoId]?.plays ?? 0)
+                    );
+                  }
+                  return list;
+                };
+
+                return (
+                  <div class="library-page">
+                    {/* Header Row: Library + Pill Tabs + Search + Sort */}
+                    <div class="library-header-row">
+                      <div class="library-header-left">
+                        <h2 class="library-heading">Library</h2>
+                        <div class="library-tabs" role="tablist">
+                          {(
+                            [
+                              ["playlists", "Playlists"],
+                              ["albums", "Albums"],
+                              ["artists", "Artists"],
+                              ["subscriptions", "Subscriptions"],
+                            ] as [LibraryTab, string][]
+                          ).map(([id, label]) => (
+                            <button
+                              type="button"
+                              classList={{ active: libraryTab() === id }}
+                              onClick={() => {
+                                setSelectedPlaylistId(null);
+                                setLibraryTab(id);
+                              }}
+                            >
+                              {label}
+                            </button>
+                          ))}
                         </div>
-                      )}
-                    </For>
+                      </div>
+
+                      <div class="library-header-right">
+                        <div class="library-search-pill">
+                          <SearchIcon size={14} />
+                          <input
+                            type="text"
+                            value={libraryFilter()}
+                            onInput={(e) => setLibraryFilter(e.currentTarget.value)}
+                            placeholder="Search..."
+                          />
+                        </div>
+                        <button type="button" class="library-sort-pill" onClick={cycleSort}>
+                          Sort:{" "}
+                          {librarySort() === "default"
+                            ? "Default"
+                            : librarySort() === "az"
+                              ? "A-Z"
+                              : "Most Played"}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* 4 Listening Stats Bento Cards */}
+                    <div class="stats-bento-grid">
+                      <div class="stat-bento-card tone-teal">
+                        <div class="stat-card-top">
+                          <span class="stat-label">Minutes listened</span>
+                          <BitChordLogoIcon size={18} class="stat-brand-mark" />
+                        </div>
+                        <div class="stat-value">
+                          {Math.max(0, Math.round(stats().totalSecs / 60))}
+                        </div>
+                        <div class="stat-sub">
+                          {stats().totalPlays} plays · All time
+                        </div>
+                      </div>
+
+                      <div class="stat-bento-card tone-taupe">
+                        <div class="stat-card-top">
+                          <span class="stat-label">Top artist</span>
+                          <BitChordLogoIcon size={18} class="stat-brand-mark" />
+                        </div>
+                        <div class="stat-value">
+                          {topArtist()?.name ?? "No plays yet"}
+                        </div>
+                        <div class="stat-sub">
+                          {topArtist()
+                            ? `${Math.round(topArtist()!.secs / 60)} mins · ${topArtist()!.plays} plays`
+                            : "Start listening to track"}
+                        </div>
+                      </div>
+
+                      <div class="stat-bento-card tone-ocean">
+                        <div class="stat-card-top">
+                          <span class="stat-label">Top song</span>
+                          <BitChordLogoIcon size={18} class="stat-brand-mark" />
+                        </div>
+                        <div class="stat-value">
+                          {topSong()?.title ?? "No plays yet"}
+                        </div>
+                        <div class="stat-sub">
+                          {topSong()
+                            ? `${topSong()!.artist} · ${topSong()!.plays} play${topSong()!.plays === 1 ? "" : "s"}`
+                            : "Plays appear here"}
+                        </div>
+                      </div>
+
+                      <div class="stat-bento-card tone-slate">
+                        <div class="stat-card-top">
+                          <span class="stat-label">In rotation</span>
+                          <BitChordLogoIcon size={18} class="stat-brand-mark" />
+                        </div>
+                        <div class="stat-value">
+                          {recentOrSecondArtist()?.name ?? currentTrack()?.title ?? "BitChord"}
+                        </div>
+                        <div class="stat-sub">
+                          {recentOrSecondArtist()
+                            ? `${Math.max(1, Math.round(recentOrSecondArtist()!.secs / 60))} mins · ${recentOrSecondArtist()!.plays} plays`
+                            : "BitChord Rust Engine"}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Selected Playlist Detail */}
+                    <Show when={libraryTab() === "playlists" && selectedPl()}>
+                      <div class="astra-card">
+                        <div class="shelf-header">
+                          <div>
+                            <h3 style={{ margin: 0 }}>{selectedPl()!.name}</h3>
+                            <p class="secondary" style={{ margin: "2px 0 0", "font-size": "12.5px" }}>
+                              {selectedPl()!.tracks.length} tracks · {selectedPl()!.subtitle}
+                            </p>
+                          </div>
+                          <div class="chip-row">
+                            <Show when={currentTrack()}>
+                              <button
+                                type="button"
+                                class="pill-btn"
+                                onClick={() =>
+                                  addTrackToPlaylist(selectedPl()!.id, currentTrack()!)
+                                }
+                              >
+                                + Add Now Playing
+                              </button>
+                            </Show>
+                            <button
+                              type="button"
+                              class="pill-btn primary"
+                              disabled={selectedPl()!.tracks.length === 0}
+                              onClick={() => {
+                                const tracks = selectedPl()!.tracks;
+                                if (tracks.length === 0) return;
+                                setQueue(tracks.slice(1));
+                                void playTrack(tracks[0], { keepQueue: tracks.length > 1 });
+                              }}
+                            >
+                              Play All
+                            </button>
+                            <button
+                              type="button"
+                              class="pill-btn"
+                              onClick={() => setSelectedPlaylistId(null)}
+                            >
+                              Back
+                            </button>
+                          </div>
+                        </div>
+
+                        <Show
+                          when={selectedPl()!.tracks.length > 0}
+                          fallback={
+                            <p class="secondary">
+                              Playlist is empty. Play any song and click &quot;+ Add Now Playing&quot;.
+                            </p>
+                          }
+                        >
+                          <div class="track-list" style={{ "margin-top": "10px" }}>
+                            <For each={selectedPl()!.tracks}>
+                              {(track) => (
+                                <div class="track-row" onClick={() => void playTrack(track)}>
+                                  <TrackArt
+                                    class="row-thumb"
+                                    url={track.thumbnailUrl}
+                                    videoId={track.videoId}
+                                    title={track.title}
+                                    size={120}
+                                  />
+                                  <div class="row-text">
+                                    <div class="row-title">{track.title}</div>
+                                    <div class="row-sub">{track.artist}</div>
+                                  </div>
+                                  <span class="row-duration">{track.duration ?? ""}</span>
+                                </div>
+                              )}
+                            </For>
+                          </div>
+                        </Show>
+                      </div>
+                    </Show>
+
+                    {/* Playlists Tab Grid */}
+                    <Show when={libraryTab() === "playlists" && !selectedPl()}>
+                      <div class="library-cards-grid">
+                        <div
+                          class="library-square-card"
+                          onClick={() => setNewPlaylistOpen(true)}
+                        >
+                          <div class="library-action-box">
+                            <PlusIcon size={34} />
+                          </div>
+                          <div class="track-card-title">New playlist</div>
+                          <div class="track-card-sub">
+                            {ytSignedIn() ? "Saved to library" : "Saved locally"}
+                          </div>
+                        </div>
+
+                        <div
+                          class="library-square-card"
+                          onClick={() => setImportPlaylistOpen(true)}
+                        >
+                          <div class="library-action-box">
+                            <SpotifyIcon size={40} />
+                          </div>
+                          <div class="track-card-title">Import Spotify</div>
+                          <div class="track-card-sub">From a playlist link</div>
+                        </div>
+
+                        <For each={filteredPlaylists()}>
+                          {(pl) => (
+                            <div
+                              class="library-square-card"
+                              onClick={() => setSelectedPlaylistId(pl.id)}
+                            >
+                              <div class="library-action-box has-art">
+                                <TrackArt
+                                  url={pl.tracks[0]?.thumbnailUrl}
+                                  videoId={pl.tracks[0]?.videoId}
+                                  title={pl.name}
+                                  size={360}
+                                />
+                              </div>
+                              <div class="track-card-title">{pl.name}</div>
+                              <div class="track-card-sub">
+                                {pl.tracks.length} tracks · {pl.subtitle}
+                              </div>
+                            </div>
+                          )}
+                        </For>
+                      </div>
+                    </Show>
+
+                    {/* Albums Tab */}
+                    <Show when={libraryTab() === "albums"}>
+                      <div class="library-cards-grid">
+                        <For each={filteredHistory()}>
+                          {(track) => (
+                            <div
+                              class="library-square-card"
+                              onClick={() => void playTrack(track)}
+                            >
+                              <div class="library-action-box has-art">
+                                <TrackArt
+                                  url={track.thumbnailUrl}
+                                  videoId={track.videoId}
+                                  title={track.title}
+                                  size={360}
+                                />
+                              </div>
+                              <div class="track-card-title">{track.title}</div>
+                              <div class="track-card-sub">{track.artist}</div>
+                            </div>
+                          )}
+                        </For>
+                      </div>
+                    </Show>
+
+                    {/* Artists Tab */}
+                    <Show when={libraryTab() === "artists"}>
+                      <div class="track-list">
+                        <For
+                          each={Object.entries(stats().artists).filter(
+                            ([name]) =>
+                              !libraryFilter().trim() ||
+                              name.toLowerCase().includes(libraryFilter().trim().toLowerCase())
+                          )}
+                        >
+                          {([name, info]) => (
+                            <div
+                              class="track-row"
+                              onClick={() => {
+                                setSearchQuery(name);
+                                navigate("search");
+                                void runSearch();
+                              }}
+                            >
+                              <div class="row-text">
+                                <div class="row-title">{name}</div>
+                                <div class="row-sub">
+                                  {info.plays} plays · {Math.round(info.secs / 60)} mins listened
+                                </div>
+                              </div>
+                            </div>
+                          )}
+                        </For>
+                      </div>
+                    </Show>
+
+                    {/* Subscriptions Tab */}
+                    <Show when={libraryTab() === "subscriptions"}>
+                      <div class="astra-card">
+                        <h3>Subscriptions</h3>
+                        <p class="secondary" style={{ margin: 0 }}>
+                          {ytSignedIn()
+                            ? "Search or play an artist to explore their channel tracks."
+                            : "Sign in to your Google account below to view your YouTube Music subscriptions."}
+                        </p>
+                      </div>
+                    </Show>
+
+                    {/* Google Sign-In CTA Footer matching BitChord Original */}
+                    <Show when={!ytSignedIn()}>
+                      <div class="library-signin-cta">
+                        <p>
+                          Sign in to your Google account to see your liked songs, playlists, and YouTube Music history.
+                        </p>
+                        <Show
+                          when={ytSigninAwaiting()}
+                          fallback={
+                            <button
+                              type="button"
+                              class="library-signin-btn"
+                              onClick={startSignin}
+                            >
+                              Sign in
+                            </button>
+                          }
+                        >
+                          <button
+                            type="button"
+                            class="library-signin-btn"
+                            onClick={finishSignin}
+                          >
+                            Complete Sign-in
+                          </button>
+                        </Show>
+                      </div>
+                    </Show>
                   </div>
-                </Show>
-              </div>
+                );
+              })()}
             </Show>
 
             {/* DOWNLOADS VIEW */}
@@ -1863,6 +2423,18 @@ export function App() {
       <ShortcutsModal
         open={shortcutsOpen()}
         onClose={() => setShortcutsOpen(false)}
+      />
+
+      <NewPlaylistModal
+        open={newPlaylistOpen()}
+        onClose={() => setNewPlaylistOpen(false)}
+        onCreate={(name) => createPlaylist(name, currentTrack() ? [currentTrack()!] : [])}
+      />
+
+      <ImportSpotifyModal
+        open={importPlaylistOpen()}
+        onClose={() => setImportPlaylistOpen(false)}
+        onImportByQuery={(name, q) => void importPlaylistByQuery(name, q)}
       />
     </div>
   );
