@@ -114,6 +114,7 @@ export interface ArtistPageResult {
   browseId: string;
   name: string;
   avatarUrl: string | null;
+  bannerUrl?: string | null;
   subscribers: string | null;
   monthlyListeners: string | null;
   description: string | null;
@@ -287,6 +288,9 @@ export const ytGetUpNext = (videoId: string) =>
 
 export const ytGetArtistPage = (browseId: string) =>
   invoke<ArtistPageResult>("yt_get_artist_page", { browseId });
+
+export const fetchArtworkDataUrl = (url: string) =>
+  invoke<string>("fetch_artwork_data_url", { url });
 
 export const ytGetMoodsAndGenres = () =>
   invoke<MoodGenreSection[]>("yt_get_moods_and_genres");

@@ -42,7 +42,7 @@ import {
   ShortcutsModal,
 } from "./components/Modals";
 import { TrackArt } from "./components/TrackArt";
-import { formatMs } from "./lib/artwork";
+import { type RgbColor, extractDominantColor, formatMs } from "./lib/artwork";
 import {
   type ArtistPageResult,
   type AudioDeviceInfo,
@@ -70,6 +70,7 @@ import {
   audioSetOutputConfig,
   audioStop,
   audioUpdateDsp,
+  fetchArtworkDataUrl,
   getEngineStatus,
   listAudioDevices,
   lyricsGet,
@@ -322,6 +323,8 @@ export function App() {
   const [suggestionsLoading, setSuggestionsLoading] = createSignal(false);
   const [artistData, setArtistData] = createSignal<ArtistPageResult | null>(null);
   const [artistLoading, setArtistLoading] = createSignal(false);
+  const [artistOriginTab, setArtistOriginTab] = createSignal<NavPage>("search");
+  const [artistDominantRgb, setArtistDominantRgb] = createSignal<RgbColor | null>(null);
   const [subscribedArtists, setSubscribedArtists] = createSignal<SubscribedArtist[]>(
     loadInitialSubscribedArtists()
   );
@@ -545,12 +548,18 @@ export function App() {
     fallbackAvatar?: string | null
   ) => {
     setSearchFocused(false);
+    const curPage = page();
+    if (curPage !== "artist") {
+      setArtistOriginTab(curPage);
+    }
     navigate("artist");
     setArtistLoading(true);
+    setArtistDominantRgb(null);
     setArtistData({
       browseId: browseId || "",
       name: fallbackName || "Artist",
       avatarUrl: fallbackAvatar ?? null,
+      bannerUrl: fallbackAvatar ?? null,
       subscribers: null,
       monthlyListeners: null,
       description: null,
@@ -558,26 +567,54 @@ export function App() {
       shelves: [],
     });
 
+    if (fallbackAvatar) {
+      void extractDominantColor(fallbackAvatar, fetchArtworkDataUrl).then((rgb) => {
+        if (rgb) setArtistDominantRgb(rgb);
+      });
+    }
+
     try {
       if (browseId) {
         const res = await ytGetArtistPage(browseId);
+        // If InnerTube header only returned a wide banner (no separate square foreground), prefer square search avatar
+        const hasDedicatedForeground =
+          Boolean(res.avatarUrl) && res.avatarUrl !== res.bannerUrl;
+        const resolvedAvatar = hasDedicatedForeground
+          ? res.avatarUrl!
+          : fallbackAvatar || res.avatarUrl || null;
+        const resolvedBanner = res.bannerUrl || resolvedAvatar;
+
         setArtistData({
           ...res,
           name: res.name !== "Artist" ? res.name : fallbackName || res.name,
-          avatarUrl: res.avatarUrl || fallbackAvatar || null,
+          avatarUrl: resolvedAvatar,
+          bannerUrl: resolvedBanner,
         });
+        const sampleSrc = resolvedAvatar || resolvedBanner;
+        if (sampleSrc) {
+          void extractDominantColor(sampleSrc, fetchArtworkDataUrl).then((rgb) => {
+            if (rgb) setArtistDominantRgb(rgb);
+          });
+        }
       } else if (fallbackName) {
         const hits = await ytSearchSongs(fallbackName, "all");
+        const thumb = fallbackAvatar ?? hits[0]?.thumbnailUrl ?? null;
         setArtistData({
           browseId: "",
           name: fallbackName,
-          avatarUrl: fallbackAvatar ?? hits[0]?.thumbnailUrl ?? null,
+          avatarUrl: thumb,
+          bannerUrl: thumb,
           subscribers: null,
           monthlyListeners: null,
           description: null,
           topSongs: hits.filter((h) => Boolean(h.videoId)).slice(0, 9),
           shelves: [],
         });
+        if (thumb) {
+          void extractDominantColor(thumb, fetchArtworkDataUrl).then((rgb) => {
+            if (rgb) setArtistDominantRgb(rgb);
+          });
+        }
       }
     } catch (e) {
       setStatusError(String(e));
@@ -1284,7 +1321,12 @@ export function App() {
           <div class="nav-section">
             <button
               type="button"
-              classList={{ "nav-item": true, active: page() === "home" }}
+              classList={{
+                "nav-item": true,
+                active:
+                  page() === "home" ||
+                  (page() === "artist" && artistOriginTab() === "home"),
+              }}
               title="Home"
               onClick={() => navigate("home")}
             >
@@ -1292,7 +1334,12 @@ export function App() {
             </button>
             <button
               type="button"
-              classList={{ "nav-item": true, active: page() === "explore" }}
+              classList={{
+                "nav-item": true,
+                active:
+                  page() === "explore" ||
+                  (page() === "artist" && artistOriginTab() === "explore"),
+              }}
               title="New"
               onClick={() => navigate("explore")}
             >
@@ -1300,7 +1347,12 @@ export function App() {
             </button>
             <button
               type="button"
-              classList={{ "nav-item": true, active: page() === "search" }}
+              classList={{
+                "nav-item": true,
+                active:
+                  page() === "search" ||
+                  (page() === "artist" && artistOriginTab() === "search"),
+              }}
               title="Search (Ctrl+K for Quick Search)"
               onClick={() => navigate("search")}
             >
@@ -1316,7 +1368,12 @@ export function App() {
             </button>
             <button
               type="button"
-              classList={{ "nav-item": true, active: page() === "library" }}
+              classList={{
+                "nav-item": true,
+                active:
+                  page() === "library" ||
+                  (page() === "artist" && artistOriginTab() === "library"),
+              }}
               title="Library"
               onClick={() => navigate("library")}
             >
@@ -1830,27 +1887,39 @@ export function App() {
                   void playTrack(ordered[0], { keepQueue: ordered.length > 1 });
                 };
 
+                const rgb = () => artistDominantRgb() ?? { r: 58, g: 58, b: 64 };
+                const backdropPhoto = () => art()?.bannerUrl || art()?.avatarUrl;
+
                 return (
                   <div class="artist-page">
-                    {/* Blurred Backdrop Halo + Centered Hero */}
-                    <div class="artist-hero">
-                      <Show when={art()?.avatarUrl}>
+                    {/* Seamless Top-to-Bottom Dynamic Dominant Color + Ultra-Blurred Artist Photo Backdrop */}
+                    <div
+                      class="artist-ambient-backdrop"
+                      style={{
+                        background: `linear-gradient(180deg, rgba(${rgb().r}, ${rgb().g}, ${rgb().b}, 0.68) 0%, rgba(${rgb().r}, ${rgb().g}, ${rgb().b}, 0.34) 44%, rgba(${rgb().r}, ${rgb().g}, ${rgb().b}, 0.08) 76%, transparent 100%)`,
+                      }}
+                    >
+                      <Show when={backdropPhoto()}>
                         <img
                           class="artist-hero-blur"
-                          src={art()!.avatarUrl!}
+                          src={backdropPhoto()!}
                           alt=""
                           referrerPolicy="no-referrer"
+                          onError={(e) => (e.currentTarget.style.display = "none")}
                         />
                       </Show>
-                      <div class="artist-hero-scrim" />
+                      <div class="artist-backdrop-fade" />
+                    </div>
 
+                    {/* Borderless Centered Hero */}
+                    <div class="artist-hero">
                       <div class="artist-hero-inner">
                         <div class="artist-hero-avatar">
                           <TrackArt
                             url={art()?.avatarUrl}
                             videoId={art()?.browseId}
                             title={art()?.name ?? "A"}
-                            size={360}
+                            size={400}
                             loading="eager"
                           />
                         </div>

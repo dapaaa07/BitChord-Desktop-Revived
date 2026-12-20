@@ -172,6 +172,7 @@ pub struct ArtistPageResult {
     pub browse_id: String,
     pub name: String,
     pub avatar_url: Option<String>,
+    pub banner_url: Option<String>,
     pub subscribers: Option<String>,
     pub monthly_listeners: Option<String>,
     pub description: Option<String>,
@@ -241,6 +242,32 @@ impl InnerTubeClient {
 
     pub fn http_client(&self) -> &reqwest::Client {
         &self.http
+    }
+
+    pub async fn fetch_image_data_url(&self, url: &str) -> Result<String, String> {
+        if !url.starts_with("https://") {
+            return Err("only https artwork urls are supported".to_string());
+        }
+        let resp = self.http.get(url).send().await.map_err(|e| e.to_string())?;
+        if !resp.status().is_success() {
+            return Err(format!("HTTP {}", resp.status()));
+        }
+        let ct = resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("image/jpeg")
+            .split(';')
+            .next()
+            .unwrap_or("image/jpeg")
+            .to_string();
+        let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
+        if bytes.len() > 1_024_000 {
+            return Err("artwork too large".to_string());
+        }
+        use base64::{engine::general_purpose, Engine as _};
+        let b64 = general_purpose::STANDARD.encode(&bytes);
+        Ok(format!("data:{ct};base64,{b64}"))
     }
 
     async fn get_cipher_solver(&self) -> Result<Arc<EjsCipherSolver>, String> {
@@ -1723,13 +1750,18 @@ fn parse_artist_page_response(browse_id: &str, val: &Value) -> ArtistPageResult 
         .unwrap_or("Artist")
         .to_string();
 
-    let avatar_url = header.and_then(|h| {
+    let foreground_thumb = header.and_then(|h| {
         extract_last_thumbnail_url(
-            h.pointer("/thumbnail/musicThumbnailRenderer/thumbnail/thumbnails")
-                .or_else(|| h.pointer("/foregroundThumbnail/musicThumbnailRenderer/thumbnail/thumbnails"))
+            h.pointer("/foregroundThumbnail/musicThumbnailRenderer/thumbnail/thumbnails")
                 .or_else(|| h.pointer("/thumbnail/croppedSquareThumbnailRenderer/thumbnail/thumbnails")),
         )
     });
+
+    let banner_url = header.and_then(|h| {
+        extract_last_thumbnail_url(h.pointer("/thumbnail/musicThumbnailRenderer/thumbnail/thumbnails"))
+    });
+
+    let avatar_url = foreground_thumb.or_else(|| banner_url.clone());
 
     let subscribers = header.and_then(|h| {
         h.pointer("/subscriptionButton/subscribeButtonRenderer/subscriberCountText/runs/0/text")
@@ -1770,6 +1802,7 @@ fn parse_artist_page_response(browse_id: &str, val: &Value) -> ArtistPageResult 
         browse_id: browse_id.to_string(),
         name,
         avatar_url,
+        banner_url,
         subscribers,
         monthly_listeners,
         description,

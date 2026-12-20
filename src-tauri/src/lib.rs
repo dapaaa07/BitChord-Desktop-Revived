@@ -424,6 +424,14 @@ async fn yt_get_artist_page(
 }
 
 #[tauri::command]
+async fn fetch_artwork_data_url(
+    state: State<'_, AppState>,
+    url: String,
+) -> Result<String, String> {
+    state.innertube.fetch_image_data_url(&url).await
+}
+
+#[tauri::command]
 async fn yt_get_moods_and_genres(
     state: State<'_, AppState>,
 ) -> Result<Vec<MoodGenreSection>, String> {
@@ -737,6 +745,7 @@ pub fn run() {
             yt_get_home_shelves,
             yt_get_up_next,
             yt_get_artist_page,
+            fetch_artwork_data_url,
             yt_get_moods_and_genres,
             yt_browse_category_tracks,
             yt_mint_potoken,
