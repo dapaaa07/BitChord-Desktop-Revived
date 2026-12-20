@@ -52,6 +52,7 @@ import {
   type MoodGenreSection,
   type MoodGenreTile,
   type PlayerClientProfile,
+  type SearchFilter,
   type SearchTrackResult,
   type TrackProbeResult,
   type YtResolvedPlayback,
@@ -278,6 +279,7 @@ export function App() {
   const [accountFrequentTracks, setAccountFrequentTracks] = createSignal<SearchTrackResult[]>([]);
   const [activeCategoryTitle, setActiveCategoryTitle] = createSignal<string | null>(null);
   const [searchQuery, setSearchQuery] = createSignal("");
+  const [searchFilter, setSearchFilter] = createSignal<SearchFilter>("all");
   const [searchResults, setSearchResults] = createSignal<SearchTrackResult[]>([]);
   const [searchLoading, setSearchLoading] = createSignal(false);
   const [historyTracks, setHistoryTracks] = createSignal<SearchTrackResult[]>(
@@ -405,23 +407,46 @@ export function App() {
     }
   };
 
-  const runSearch = async () => {
+  const runSearch = async (filterOverride?: SearchFilter) => {
     const q = searchQuery().trim();
     if (!q) {
       setSearchResults([]);
       setActiveCategoryTitle(null);
       return;
     }
+    const activeFilter = filterOverride ?? searchFilter();
     setActiveCategoryTitle(null);
     setSearchLoading(true);
     try {
-      const hits = await ytSearchSongs(q);
+      const hits = await ytSearchSongs(q, activeFilter);
       setSearchResults(hits);
     } catch (e) {
       setStatusError(String(e));
     } finally {
       setSearchLoading(false);
     }
+  };
+
+  const openSearchItem = async (item: SearchTrackResult) => {
+    if (
+      item.kind === "artist" ||
+      (!item.videoId && item.browseId && item.browseId.startsWith("UC"))
+    ) {
+      setActiveCategoryTitle(item.title);
+      setSearchLoading(true);
+      try {
+        const list = item.browseId
+          ? await ytBrowseCategoryTracks(item.browseId, null, item.title)
+          : await ytSearchSongs(item.title, "all");
+        setSearchResults(list);
+      } catch (e) {
+        setStatusError(String(e));
+      } finally {
+        setSearchLoading(false);
+      }
+      return;
+    }
+    await playTrack(item);
   };
 
   const openMoodGenreTile = async (tile: MoodGenreTile) => {
@@ -2204,6 +2229,32 @@ export function App() {
                           </button>
                         </Show>
                       </div>
+
+                      <div class="search-filter-bar" role="tablist">
+                        {(
+                          [
+                            ["all", "All"],
+                            ["songs", "Songs"],
+                            ["videos", "Videos"],
+                            ["albums", "Albums"],
+                            ["artists", "Artists"],
+                            ["playlists", "Playlists"],
+                          ] as [SearchFilter, string][]
+                        ).map(([f, label]) => (
+                          <button
+                            type="button"
+                            classList={{ chip: true, active: searchFilter() === f }}
+                            onClick={() => {
+                              setSearchFilter(f);
+                              if (searchQuery().trim()) {
+                                void runSearch(f);
+                              }
+                            }}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
                     </form>
 
                     <Show when={showResultsList()}>
@@ -2244,9 +2295,11 @@ export function App() {
                               <div
                                 classList={{
                                   "track-row": true,
-                                  active: currentTrack()?.videoId === track.videoId,
+                                  active:
+                                    Boolean(track.videoId) &&
+                                    currentTrack()?.videoId === track.videoId,
                                 }}
-                                onClick={() => void playTrack(track)}
+                                onClick={() => void openSearchItem(track)}
                               >
                                 <TrackArt
                                   class="row-thumb"
@@ -2257,20 +2310,27 @@ export function App() {
                                 />
                                 <div class="row-text">
                                   <div class="row-title">{track.title}</div>
-                                  <div class="row-sub">{track.artist}</div>
+                                  <div class="row-sub">
+                                    {track.subtitle || track.artist}
+                                  </div>
                                 </div>
+                                <Show when={track.kind}>
+                                  <span class="kind-pill">{track.kind}</span>
+                                </Show>
                                 <span class="row-duration">{track.duration ?? ""}</span>
-                                <button
-                                  type="button"
-                                  class="row-icon-btn"
-                                  title="Add to Queue"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    addToQueue(track);
-                                  }}
-                                >
-                                  <PlusIcon size={14} />
-                                </button>
+                                <Show when={Boolean(track.videoId)}>
+                                  <button
+                                    type="button"
+                                    class="row-icon-btn"
+                                    title="Add to Queue"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      addToQueue(track);
+                                    }}
+                                  >
+                                    <PlusIcon size={14} />
+                                  </button>
+                                </Show>
                               </div>
                             )}
                           </For>
@@ -3007,8 +3067,13 @@ export function App() {
         loading={searchLoading()}
         onClose={() => setQuickSearchOpen(false)}
         onQueryChange={setSearchQuery}
-        onSubmitSearch={() => void runSearch()}
-        onPlayTrack={(t) => void playTrack(t)}
+        onSubmitSearch={() => void runSearch("all")}
+        onPlayTrack={(t) => {
+          if (t.kind === "artist") {
+            navigate("search");
+          }
+          void openSearchItem(t);
+        }}
         onQueueTrack={addToQueue}
       />
 

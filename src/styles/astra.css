@@ -674,8 +674,28 @@ input[type="search"] {
 
 .search-pill-form {
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
   margin-bottom: 24px;
+}
+
+.search-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.kind-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: capitalize;
+  color: var(--secondary);
+  background: var(--card-inset);
+  border: 1px solid var(--card-edge);
 }
 
 .search-pill-box {

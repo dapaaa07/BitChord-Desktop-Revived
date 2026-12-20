@@ -68,6 +68,14 @@ export interface DspSettings {
   targetLufs: number;
 }
 
+export type SearchFilter =
+  | "all"
+  | "songs"
+  | "videos"
+  | "albums"
+  | "artists"
+  | "playlists";
+
 export interface SearchTrackResult {
   videoId: string;
   title: string;
@@ -77,6 +85,7 @@ export interface SearchTrackResult {
   subtitle?: string | null;
   browseId?: string | null;
   playlistId?: string | null;
+  kind?: string | null;
 }
 
 export interface HomeShelf {
@@ -248,8 +257,8 @@ export const ytOpenSignin = () => invoke<void>("yt_open_signin");
 export const ytCompleteSignin = () => invoke<YtSessionStatus>("yt_complete_signin");
 export const ytSignout = () => invoke<YtSessionStatus>("yt_signout");
 
-export const ytSearchSongs = (query: string) =>
-  invoke<SearchTrackResult[]>("yt_search_songs", { query });
+export const ytSearchSongs = (query: string, filter: SearchFilter = "all") =>
+  invoke<SearchTrackResult[]>("yt_search_songs", { query, filter });
 
 export const ytGetHomeShelves = (browseId?: string) =>
   invoke<HomeShelf[]>("yt_get_home_shelves", { browseId: browseId ?? null });

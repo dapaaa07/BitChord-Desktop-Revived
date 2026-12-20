@@ -8,7 +8,7 @@ use bitchord_core::{
 use bitchord_innertube::{
     client::extract_sapisid, fetch_lrclib_lyrics, BotGuardBridge, HomeShelf, InnerTubeClient,
     LyricsResult, MoodGenreSection, PlayerClientProfile, PlayerResolveResult, PoTokenPair,
-    SearchTrackResult,
+    SearchFilter, SearchTrackResult,
 };
 use serde::Serialize;
 use std::{path::PathBuf, sync::Arc, time::Duration};
@@ -350,12 +350,18 @@ async fn yt_signout(state: State<'_, AppState>) -> Result<YtSessionStatus, Strin
 async fn yt_search_songs(
     state: State<'_, AppState>,
     query: String,
+    filter: Option<SearchFilter>,
 ) -> Result<Vec<SearchTrackResult>, String> {
     let vd = ensure_visitor_data(&state, false).await.ok();
     let cookie = state.youtube_cookie.read().await.clone();
     state
         .innertube
-        .search_songs(&query, vd.as_deref(), cookie.as_deref())
+        .search_filtered(
+            &query,
+            filter.unwrap_or(SearchFilter::All),
+            vd.as_deref(),
+            cookie.as_deref(),
+        )
         .await
         .map_err(|e| e.to_string())
 }
