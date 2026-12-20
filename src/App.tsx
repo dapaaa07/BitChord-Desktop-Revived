@@ -239,7 +239,7 @@ export function App() {
   };
 
   // Side Panel & Fullscreen Now Playing
-  const [sidePanelOpen, setSidePanelOpen] = createSignal(true);
+  const [sidePanelOpen, setSidePanelOpen] = createSignal(false);
   const [sidePanelTab, setSidePanelTab] = createSignal<SidePanelTab>("queue");
   const [fullscreenOpen, setFullscreenOpen] = createSignal(false);
   const [fullscreenLayout, setFullscreenLayout] =
@@ -264,7 +264,7 @@ export function App() {
   const [homeLoading, setHomeLoading] = createSignal(false);
   const [exploreShelves, setExploreShelves] = createSignal<HomeShelf[]>([]);
   const [exploreLoading, setExploreLoading] = createSignal(false);
-  const [searchQuery, setSearchQuery] = createSignal("sambutlah");
+  const [searchQuery, setSearchQuery] = createSignal("");
   const [searchResults, setSearchResults] = createSignal<SearchTrackResult[]>([]);
   const [searchLoading, setSearchLoading] = createSignal(false);
   const [historyTracks, setHistoryTracks] = createSignal<SearchTrackResult[]>(
