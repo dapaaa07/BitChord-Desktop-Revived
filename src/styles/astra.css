@@ -1830,9 +1830,77 @@ input[type="search"] {
 .sidebar-footer {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding-top: 10px;
+  gap: 6px;
+  padding-top: 12px;
   border-top: 1px solid var(--divider);
+}
+
+.sidebar-account-btn {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background 120ms ease;
+}
+
+.sidebar-account-btn:hover {
+  background: var(--row-hover);
+}
+
+.sidebar-account-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--card-inset);
+  border: 1px solid var(--card-edge);
+  color: var(--fg);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.sidebar-account-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.sidebar-account-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.sidebar-account-name {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sidebar-account-sub {
+  font-size: 11.5px;
+  color: var(--secondary);
+}
+
+.sidebar-collapsed .sidebar-account-btn {
+  width: 42px;
+  padding: 4px;
+  justify-content: center;
+}
+
+.sidebar-collapsed .sidebar-account-text {
+  display: none;
 }
 
 .theme-segmented {

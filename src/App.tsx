@@ -32,6 +32,7 @@ import {
   SlidersIcon,
   SpotifyIcon,
   StarIcon,
+  UserIcon,
   VolumeIcon,
 } from "./components/Icons";
 import { LyricsView } from "./components/LyricsView";
@@ -366,6 +367,8 @@ export function App() {
   const [probeResult, setProbeResult] = createSignal<TrackProbeResult | null>(null);
   const [statusError, setStatusError] = createSignal("");
   const [ytSignedIn, setYtSignedIn] = createSignal(false);
+  const [ytAccountName, setYtAccountName] = createSignal<string | null>(null);
+  const [ytAccountAvatar, setYtAccountAvatar] = createSignal<string | null>(null);
   const [ytSigninAwaiting, setYtSigninAwaiting] = createSignal(false);
   const [clientProfile, setClientProfile] =
     createSignal<PlayerClientProfile>("auto");
@@ -920,6 +923,8 @@ export function App() {
     try {
       const st = await ytCompleteSignin();
       setYtSignedIn(st.signedIn);
+      setYtAccountName(st.accountName ?? null);
+      setYtAccountAvatar(st.avatarUrl ?? null);
       setYtSigninAwaiting(false);
       void loadHome();
       void loadSearchBrowse(st.signedIn);
@@ -931,6 +936,8 @@ export function App() {
   const signOutYt = async () => {
     const st = await ytSignout();
     setYtSignedIn(st.signedIn);
+    setYtAccountName(null);
+    setYtAccountAvatar(null);
     void loadHome();
     void loadSearchBrowse(false);
   };
@@ -958,6 +965,8 @@ export function App() {
       setDevices(devList);
       setDsp(dspCfg);
       setYtSignedIn(ytSt.signedIn);
+      setYtAccountName(ytSt.accountName ?? null);
+      setYtAccountAvatar(ytSt.avatarUrl ?? null);
     } catch (e) {
       setStatusError(String(e));
     }
@@ -1456,50 +1465,50 @@ export function App() {
         </div>
 
         <div class="sidebar-footer">
-          <div class="sidebar-engine-row">
-            <button
-              type="button"
-              classList={{ "nav-item": true, compact: true, active: page() === "audio" }}
-              title="Audio & DSP"
-              onClick={() => navigate("audio")}
-            >
-              <SlidersIcon /> <span class="nav-text">Audio &amp; DSP</span>
-            </button>
-            <button
-              type="button"
-              classList={{ "nav-item": true, compact: true, active: page() === "settings" }}
-              title="Settings"
-              onClick={() => navigate("settings")}
-            >
-              <SettingsIcon /> <span class="nav-text">Settings</span>
-            </button>
-          </div>
-
-          <Show when={!sidebarCollapsed()}>
-            <div class="theme-segmented" title="Visual Astra Theme">
-              <button
-                type="button"
-                classList={{ active: theme() === "dark" }}
-                onClick={() => setTheme("dark")}
+          <button
+            type="button"
+            class="sidebar-account-btn"
+            title={
+              ytSignedIn()
+                ? `${ytAccountName() || "Google"} · Account`
+                : "Guest · Sign in or open Settings"
+            }
+            onClick={() => navigate("settings")}
+          >
+            <div class="sidebar-account-avatar">
+              <Show
+                when={ytSignedIn() && ytAccountAvatar()}
+                fallback={<UserIcon size={16} />}
               >
-                Dark
-              </button>
-              <button
-                type="button"
-                classList={{ active: theme() === "pitch_black" }}
-                onClick={() => setTheme("pitch_black")}
-              >
-                OLED
-              </button>
-              <button
-                type="button"
-                classList={{ active: theme() === "light" }}
-                onClick={() => setTheme("light")}
-              >
-                Light
-              </button>
+                <img
+                  src={ytAccountAvatar()!}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                />
+              </Show>
             </div>
-          </Show>
+            <div class="sidebar-account-text">
+              <div class="sidebar-account-name">
+                {ytSignedIn() ? ytAccountName() || "Account" : "Guest"}
+              </div>
+              <div class="sidebar-account-sub">
+                {ytSignedIn() ? "Account" : "Sign in"}
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            classList={{
+              "nav-item": true,
+              compact: true,
+              active: page() === "settings" || page() === "audio",
+            }}
+            title="Settings"
+            onClick={() => navigate("settings")}
+          >
+            <SettingsIcon /> <span class="nav-text">Settings</span>
+          </button>
         </div>
       </aside>
 
@@ -3696,6 +3705,47 @@ export function App() {
 
             {/* SETTINGS & SESSION VIEW */}
             <Show when={page() === "settings"}>
+              <div class="astra-card">
+                <div class="shelf-header" style={{ "margin-bottom": "12px" }}>
+                  <div>
+                    <h3 style={{ margin: 0 }}>Appearance &amp; Audio Engine</h3>
+                    <p class="secondary" style={{ margin: "2px 0 0", "font-size": "12.5px" }}>
+                      Customize Visual Astra theme and configure native WASAPI / 10-Band EQ.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    class="pill-btn primary"
+                    onClick={() => navigate("audio")}
+                  >
+                    <SlidersIcon size={14} /> Open Audio &amp; DSP
+                  </button>
+                </div>
+                <div class="theme-segmented" style={{ "max-width": "280px" }}>
+                  <button
+                    type="button"
+                    classList={{ active: theme() === "dark" }}
+                    onClick={() => setTheme("dark")}
+                  >
+                    Dark
+                  </button>
+                  <button
+                    type="button"
+                    classList={{ active: theme() === "pitch_black" }}
+                    onClick={() => setTheme("pitch_black")}
+                  >
+                    OLED
+                  </button>
+                  <button
+                    type="button"
+                    classList={{ active: theme() === "light" }}
+                    onClick={() => setTheme("light")}
+                  >
+                    Light
+                  </button>
+                </div>
+              </div>
+
               <div class="astra-grid-2">
                 <div class="astra-card">
                   <h3>YouTube Music Session</h3>

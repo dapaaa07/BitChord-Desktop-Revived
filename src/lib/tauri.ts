@@ -192,6 +192,8 @@ export interface YtResolvedPlayback {
 export interface YtSessionStatus {
   signedIn: boolean;
   hasSapisid: boolean;
+  accountName: string | null;
+  avatarUrl: string | null;
 }
 
 export const getEngineStatus = () => invoke<EngineStatus>("get_engine_status");

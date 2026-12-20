@@ -182,6 +182,14 @@ pub struct ArtistPageResult {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct AccountProfile {
+    pub name: String,
+    pub handle: Option<String>,
+    pub avatar_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct StreamFormatInfo {
     pub itag: u64,
     pub mime_type: String,
@@ -640,6 +648,33 @@ impl InnerTubeClient {
 
         let val: Value = serde_json::from_str(&text)?;
         Ok(parse_artist_page_response(browse_id, &val))
+    }
+
+    /// Fetches signed-in YouTube Music account name and avatar (`account/account_menu`).
+    pub async fn fetch_account_profile(
+        &self,
+        visitor_data: Option<&str>,
+        cookie: &str,
+    ) -> Result<Option<AccountProfile>, InnerTubeError> {
+        let payload = json!({
+            "context": Self::build_web_remix_context(visitor_data)
+        });
+        let headers = Self::build_web_remix_headers(visitor_data, Some(cookie));
+
+        let resp = self
+            .http
+            .post(format!("{MUSIC_BASE}/account/account_menu?prettyPrint=false"))
+            .headers(headers)
+            .json(&payload)
+            .send()
+            .await?;
+
+        if !resp.status().is_success() {
+            return Ok(None);
+        }
+
+        let val: Value = serde_json::from_str(&resp.text().await?)?;
+        Ok(parse_account_profile(&val))
     }
 
     /// Fetches Up Next / Radio queue (`RDAMVM<video_id>`) from YouTube Music `next`.
@@ -1809,6 +1844,45 @@ fn parse_artist_page_response(browse_id: &str, val: &Value) -> ArtistPageResult 
         top_songs,
         shelves,
     }
+}
+
+fn find_active_account_header(val: &Value) -> Option<&Value> {
+    match val {
+        Value::Object(map) => {
+            if let Some(h) = map.get("activeAccountHeaderRenderer") {
+                return Some(h);
+            }
+            for v in map.values() {
+                if let Some(found) = find_active_account_header(v) {
+                    return Some(found);
+                }
+            }
+            None
+        }
+        Value::Array(arr) => arr.iter().find_map(find_active_account_header),
+        _ => None,
+    }
+}
+
+fn parse_account_profile(val: &Value) -> Option<AccountProfile> {
+    let header = find_active_account_header(val)?;
+    let name = header
+        .pointer("/accountName/runs/0/text")
+        .and_then(|v| v.as_str())?
+        .trim()
+        .to_string();
+    let handle = header
+        .pointer("/channelHandle/runs/0/text")
+        .or_else(|| header.pointer("/email/runs/0/text"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string());
+    let avatar_url = extract_last_thumbnail_url(header.pointer("/accountPhoto/thumbnails"));
+
+    Some(AccountProfile {
+        name,
+        handle,
+        avatar_url,
+    })
 }
 
 fn extract_last_thumbnail_url(thumbnails: Option<&Value>) -> Option<String> {

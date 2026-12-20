@@ -6,9 +6,10 @@ use bitchord_core::{
     AudioOutputMode, EngineStatus, ProxyStreamSpec, StreamProxy, TrackProbeResult,
 };
 use bitchord_innertube::{
-    client::extract_sapisid, fetch_lrclib_lyrics, ArtistPageResult, BotGuardBridge, HomeShelf,
-    InnerTubeClient, LyricsResult, MoodGenreSection, PlayerClientProfile, PlayerResolveResult,
-    PoTokenPair, SearchFilter, SearchSuggestionsResult, SearchTrackResult,
+    client::extract_sapisid, fetch_lrclib_lyrics, AccountProfile, ArtistPageResult,
+    BotGuardBridge, HomeShelf, InnerTubeClient, LyricsResult, MoodGenreSection,
+    PlayerClientProfile, PlayerResolveResult, PoTokenPair, SearchFilter, SearchSuggestionsResult,
+    SearchTrackResult,
 };
 use serde::Serialize;
 use std::{path::PathBuf, sync::Arc, time::Duration};
@@ -25,6 +26,7 @@ struct AppState {
     botguard: Arc<BotGuardBridge>,
     visitor_data: Arc<RwLock<Option<String>>>,
     youtube_cookie: Arc<RwLock<Option<String>>>,
+    account_profile: Arc<RwLock<Option<AccountProfile>>>,
     botguard_lock: Arc<Mutex<()>>,
 }
 
@@ -42,6 +44,8 @@ struct YtResolvedPlayback {
 struct YtSessionStatus {
     signed_in: bool,
     has_sapisid: bool,
+    account_name: Option<String>,
+    avatar_url: Option<String>,
 }
 
 #[tauri::command]
@@ -270,9 +274,12 @@ async fn mint_po_token_pair(
 #[tauri::command]
 async fn yt_session_status(state: State<'_, AppState>) -> Result<YtSessionStatus, String> {
     let cookie = state.youtube_cookie.read().await;
+    let profile = state.account_profile.read().await;
     Ok(YtSessionStatus {
         signed_in: cookie.is_some(),
         has_sapisid: cookie.as_deref().and_then(extract_sapisid).is_some(),
+        account_name: profile.as_ref().map(|p| p.name.clone()),
+        avatar_url: profile.as_ref().and_then(|p| p.avatar_url.clone()),
     })
 }
 
@@ -325,14 +332,25 @@ async fn yt_complete_signin(
         return Err("Belum terdeteksi login Google/YouTube Music (cookie SAPISID belum ada). Selesaikan login di jendela terlebih dahulu.".to_string());
     }
 
-    *state.youtube_cookie.write().await = Some(cookie_header);
+    *state.youtube_cookie.write().await = Some(cookie_header.clone());
     // Refresh visitorData cleanly after sign-in.
     *state.visitor_data.write().await = None;
     let _ = window.close();
 
+    let vd = ensure_visitor_data(&state, false).await.ok();
+    let profile = state
+        .innertube
+        .fetch_account_profile(vd.as_deref(), &cookie_header)
+        .await
+        .ok()
+        .flatten();
+    *state.account_profile.write().await = profile.clone();
+
     Ok(YtSessionStatus {
         signed_in: true,
         has_sapisid: true,
+        account_name: profile.as_ref().map(|p| p.name.clone()),
+        avatar_url: profile.and_then(|p| p.avatar_url),
     })
 }
 
@@ -340,9 +358,12 @@ async fn yt_complete_signin(
 async fn yt_signout(state: State<'_, AppState>) -> Result<YtSessionStatus, String> {
     *state.youtube_cookie.write().await = None;
     *state.visitor_data.write().await = None;
+    *state.account_profile.write().await = None;
     Ok(YtSessionStatus {
         signed_in: false,
         has_sapisid: false,
+        account_name: None,
+        avatar_url: None,
     })
 }
 
@@ -703,6 +724,7 @@ pub fn run() {
         botguard: Arc::new(botguard),
         visitor_data: Arc::new(RwLock::new(None)),
         youtube_cookie: Arc::new(RwLock::new(None)),
+        account_profile: Arc::new(RwLock::new(None)),
         botguard_lock: Arc::new(Mutex::new(())),
     };
 

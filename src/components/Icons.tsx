@@ -265,3 +265,10 @@ export const ShuffleIcon: Component<IconProps> = (p) => (
     <line x1="4" y1="4" x2="9" y2="9" />
   </svg>
 );
+
+export const UserIcon: Component<IconProps> = (p) => (
+  <svg width={p.size ?? 16} height={p.size ?? 16} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class={p.class}>
+    <circle cx="12" cy="8.5" r="3.5" />
+    <path d="M5 19.5c1.5-3.4 4.2-5 7-5s5.5 1.6 7 5" />
+  </svg>
+);
