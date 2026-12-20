@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 export type AudioOutputMode = "shared" | "wasapi_exclusive" | "asio";
-export type PlayerClientProfile = "vision_os" | "android_vr" | "ios" | "web_remix";
+export type PlayerClientProfile = "auto" | "vision_os" | "web_remix" | "android_vr" | "ios";
 
 export interface EngineStatus {
   version: string;
@@ -27,6 +27,46 @@ export interface TrackProbeResult {
   bitsPerSample: number | null;
   durationSecs: number | null;
   isLossless: boolean;
+}
+
+export interface DspSettings {
+  volume: number;
+  muted: boolean;
+  bitPerfect: boolean;
+  eqEnabled: boolean;
+  preampDb: number;
+  bandGainsDb: number[];
+  spatialEnabled: boolean;
+  loudnessNormEnabled: boolean;
+  targetLufs: number;
+}
+
+export interface AudioPipelineState {
+  isPlaying: boolean;
+  isPaused: boolean;
+  isBuffering: boolean;
+  title: string | null;
+  artist: string | null;
+  positionMs: number;
+  durationMs: number | null;
+  sourceCodec: string | null;
+  sourceSampleRateHz: number | null;
+  sourceChannels: number | null;
+  sourceBitsPerSample: number | null;
+  sourceIsLossless: boolean | null;
+  outputSampleRateHz: number | null;
+  outputBitsPerSample: number | null;
+  outputIsFloat: boolean | null;
+  deviceName: string | null;
+  requestedMode: AudioOutputMode;
+  effectiveMode: AudioOutputMode;
+  bitPerfectRequested: boolean;
+  bitPerfectActive: boolean;
+  dspBypass: boolean;
+  resampling: boolean;
+  loudnessGainDb: number;
+  fallbackReason: string | null;
+  lastError: string | null;
 }
 
 export interface SearchTrackResult {
@@ -106,6 +146,65 @@ export async function registerVideoStream(
 
 export async function probeLocalAudio(path: string): Promise<TrackProbeResult> {
   return invoke<TrackProbeResult>("probe_local_audio", { path });
+}
+
+export async function audioPlayUrl(
+  url: string,
+  title?: string | null,
+  artist?: string | null,
+  loudnessDb?: number | null,
+  durationHintMs?: number | null,
+): Promise<void> {
+  return invoke<void>("audio_play_url", {
+    url,
+    title,
+    artist,
+    loudnessDb,
+    durationHintMs,
+  });
+}
+
+export async function audioPlayFile(
+  path: string,
+  title?: string | null,
+  artist?: string | null,
+): Promise<void> {
+  return invoke<void>("audio_play_file", { path, title, artist });
+}
+
+export async function audioPause(): Promise<void> {
+  return invoke<void>("audio_pause");
+}
+
+export async function audioResume(): Promise<void> {
+  return invoke<void>("audio_resume");
+}
+
+export async function audioStop(): Promise<void> {
+  return invoke<void>("audio_stop");
+}
+
+export async function audioSeekMs(ms: number): Promise<void> {
+  return invoke<void>("audio_seek_ms", { ms });
+}
+
+export async function audioSetOutputConfig(
+  deviceName: string | null,
+  mode: AudioOutputMode,
+): Promise<void> {
+  return invoke<void>("audio_set_output_config", { deviceName, mode });
+}
+
+export async function audioGetDsp(): Promise<DspSettings> {
+  return invoke<DspSettings>("audio_get_dsp");
+}
+
+export async function audioUpdateDsp(settings: DspSettings): Promise<void> {
+  return invoke<void>("audio_update_dsp", { settings });
+}
+
+export async function audioGetState(): Promise<AudioPipelineState> {
+  return invoke<AudioPipelineState>("audio_get_state");
 }
 
 export async function ytSearchSongs(query: string): Promise<SearchTrackResult[]> {

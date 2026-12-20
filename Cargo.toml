@@ -17,6 +17,8 @@ axum = "0.8"
 base64 = "0.22"
 cpal = "0.15"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "json"] }
+ringbuf = "0.4"
+rquickjs = "0.15"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 symphonia = { version = "0.5", features = ["aac", "alac", "flac", "isomp4", "mp3", "ogg", "vorbis", "wav"] }
@@ -24,6 +26,8 @@ thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+url = "2"
+wasapi = "0.28"
 
 [profile.release]
 opt-level = "s"
@@ -31,3 +35,6 @@ lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = "symbols"
+
+[profile.dev.package.rquickjs-sys]
+opt-level = 3

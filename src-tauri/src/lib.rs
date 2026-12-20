@@ -1,5 +1,10 @@
-use bitchord_audio::{list_output_devices, probe_audio_file, AudioDeviceInfo};
-use bitchord_core::{EngineStatus, ProxyStreamSpec, StreamProxy, TrackProbeResult};
+use bitchord_audio::{
+    list_output_devices, probe_audio_file, AudioDeviceInfo, AudioEngine, AudioPipelineState,
+    DspSettings, PlayRequest, PlayTarget,
+};
+use bitchord_core::{
+    AudioOutputMode, EngineStatus, ProxyStreamSpec, StreamProxy, TrackProbeResult,
+};
 use bitchord_innertube::{
     client::extract_sapisid, BotGuardBridge, InnerTubeClient, PlayerClientProfile,
     PlayerResolveResult, PoTokenPair, SearchTrackResult,
@@ -14,6 +19,7 @@ const YT_SIGNIN_URL: &str = "https://accounts.google.com/ServiceLogin?ltmpl=musi
 
 struct AppState {
     stream_proxy: Arc<StreamProxy>,
+    audio_engine: Arc<AudioEngine>,
     innertube: Arc<InnerTubeClient>,
     botguard: Arc<BotGuardBridge>,
     visitor_data: Arc<RwLock<Option<String>>>,
@@ -73,6 +79,84 @@ async fn register_video_stream(
 #[tauri::command]
 fn probe_local_audio(path: String) -> Result<TrackProbeResult, String> {
     probe_audio_file(&PathBuf::from(path)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn audio_play_url(
+    state: State<'_, AppState>,
+    url: String,
+    title: Option<String>,
+    artist: Option<String>,
+    loudness_db: Option<f32>,
+    duration_hint_ms: Option<u64>,
+) {
+    state.audio_engine.play(PlayRequest {
+        target: PlayTarget::Url { url },
+        title,
+        artist,
+        loudness_db,
+        duration_hint_ms,
+    });
+}
+
+#[tauri::command]
+fn audio_play_file(
+    state: State<'_, AppState>,
+    path: String,
+    title: Option<String>,
+    artist: Option<String>,
+) {
+    state.audio_engine.play(PlayRequest {
+        target: PlayTarget::File { path },
+        title,
+        artist,
+        loudness_db: None,
+        duration_hint_ms: None,
+    });
+}
+
+#[tauri::command]
+fn audio_pause(state: State<'_, AppState>) {
+    state.audio_engine.pause();
+}
+
+#[tauri::command]
+fn audio_resume(state: State<'_, AppState>) {
+    state.audio_engine.resume();
+}
+
+#[tauri::command]
+fn audio_stop(state: State<'_, AppState>) {
+    state.audio_engine.stop();
+}
+
+#[tauri::command]
+fn audio_seek_ms(state: State<'_, AppState>, ms: u64) {
+    state.audio_engine.seek_ms(ms);
+}
+
+#[tauri::command]
+fn audio_set_output_config(
+    state: State<'_, AppState>,
+    device_name: Option<String>,
+    mode: AudioOutputMode,
+) {
+    state.audio_engine.set_output_config(device_name, mode);
+}
+
+#[tauri::command]
+fn audio_get_dsp(state: State<'_, AppState>) -> DspSettings {
+    state.audio_engine.get_dsp()
+}
+
+#[tauri::command]
+fn audio_update_dsp(state: State<'_, AppState>, settings: DspSettings) {
+    state.audio_engine.update_dsp(settings);
+}
+
+#[tauri::command]
+fn audio_get_state(state: State<'_, AppState>) -> AudioPipelineState {
+    state.audio_engine.get_pipeline_state()
 }
 
 async fn ensure_visitor_data(state: &AppState, refresh: bool) -> Result<String, String> {
@@ -306,16 +390,21 @@ async fn yt_resolve_and_proxy(
     let visitor_data = ensure_visitor_data(&state, false).await?;
     let cookie = state.youtube_cookie.read().await.clone();
 
-    let should_mint_pot = client_profile == PlayerClientProfile::WebRemix || use_potoken;
-    let po_token = if should_mint_pot {
-        Some(mint_po_token_pair(&app, &state, &video_id).await?)
+    // Smart Auto selection:
+    // - If signed in, prefer WEB_REMIX (authenticated + EJS + PoToken).
+    // - If guest, try VISIONOS fast-path first, then fall back to WEB_REMIX + EJS + PoToken.
+    let mut active_profile = if client_profile == PlayerClientProfile::Auto {
+        if cookie.is_some() {
+            PlayerClientProfile::WebRemix
+        } else {
+            PlayerClientProfile::VisionOs
+        }
     } else {
-        None
+        client_profile
     };
 
-    // Only WEB_REMIX uses Web BotGuard's PoToken in `serviceIntegrityDimensions`.
-    let player_pot = if client_profile == PlayerClientProfile::WebRemix {
-        po_token.as_ref().map(|p| p.player_request_po_token.as_str())
+    let mut po_token = if active_profile == PlayerClientProfile::WebRemix || use_potoken {
+        Some(mint_po_token_pair(&app, &state, &video_id).await?)
     } else {
         None
     };
@@ -324,9 +413,9 @@ async fn yt_resolve_and_proxy(
         .innertube
         .fetch_player(
             &video_id,
-            client_profile,
+            active_profile,
             Some(&visitor_data),
-            player_pot,
+            None,
             cookie.as_deref(),
         )
         .await
@@ -338,9 +427,9 @@ async fn yt_resolve_and_proxy(
                 .innertube
                 .fetch_player(
                     &video_id,
-                    client_profile,
+                    active_profile,
                     Some(&fresh_vd),
-                    player_pot,
+                    None,
                     cookie.as_deref(),
                 )
                 .await
@@ -350,7 +439,31 @@ async fn yt_resolve_and_proxy(
         }
     }
 
-    let pot_query = if client_profile == PlayerClientProfile::WebRemix {
+    // Fallback from VISIONOS -> WEB_REMIX + EJS + PoToken in Auto mode if VISIONOS failed.
+    if client_profile == PlayerClientProfile::Auto
+        && active_profile == PlayerClientProfile::VisionOs
+        && (player.playability_status != "OK"
+            || !player.audio_formats.iter().any(|f| f.direct_url.is_some()))
+    {
+        active_profile = PlayerClientProfile::WebRemix;
+        if po_token.is_none() {
+            po_token = Some(mint_po_token_pair(&app, &state, &video_id).await?);
+        }
+        let vd_now = ensure_visitor_data(&state, false).await?;
+        player = state
+            .innertube
+            .fetch_player(
+                &video_id,
+                PlayerClientProfile::WebRemix,
+                Some(&vd_now),
+                None,
+                cookie.as_deref(),
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+
+    let pot_query = if active_profile == PlayerClientProfile::WebRemix {
         po_token
             .as_ref()
             .map(|p| p.streaming_data_po_token.as_str())
@@ -450,8 +563,11 @@ pub fn run() {
 
     let innertube = InnerTubeClient::new().expect("failed to build InnerTube HTTP client");
 
+    let audio_engine = Arc::new(AudioEngine::new(runtime.handle().clone()));
+
     let app_state = AppState {
         stream_proxy: Arc::new(stream_proxy),
+        audio_engine,
         innertube: Arc::new(innertube),
         botguard: Arc::new(botguard),
         visitor_data: Arc::new(RwLock::new(None)),
@@ -479,6 +595,16 @@ pub fn run() {
             list_audio_devices,
             register_video_stream,
             probe_local_audio,
+            audio_play_url,
+            audio_play_file,
+            audio_pause,
+            audio_resume,
+            audio_stop,
+            audio_seek_ms,
+            audio_set_output_config,
+            audio_get_dsp,
+            audio_update_dsp,
+            audio_get_state,
             yt_session_status,
             yt_open_signin,
             yt_complete_signin,

@@ -1,8 +1,14 @@
+use crate::cipher::{
+    apply_solved_params, collect_unique_challenges, extract_n_param, parse_signature_cipher,
+    EjsCipherSolver, ParsedSignatureCipher,
+};
 use reqwest::header::{HeaderMap, HeaderValue, ACCEPT_LANGUAGE, CONTENT_TYPE, ORIGIN, REFERER, USER_AGENT};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 use thiserror::Error;
+use tokio::sync::{Mutex, RwLock};
+use tracing::{debug, warn};
 
 const MUSIC_BASE: &str = "https://music.youtube.com/youtubei/v1";
 const MUSIC_ORIGIN: &str = "https://music.youtube.com";
@@ -25,16 +31,17 @@ pub enum InnerTubeError {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum PlayerClientProfile {
+    Auto,
     VisionOs,
-    Ios,
-    AndroidVr,
     WebRemix,
+    AndroidVr,
+    Ios,
 }
 
 impl PlayerClientProfile {
     pub fn client_name(&self) -> &'static str {
         match self {
-            Self::VisionOs => "VISIONOS",
+            Self::Auto | Self::VisionOs => "VISIONOS",
             Self::Ios => "IOS",
             Self::AndroidVr => "ANDROID_VR",
             Self::WebRemix => "WEB_REMIX",
@@ -43,16 +50,16 @@ impl PlayerClientProfile {
 
     pub fn client_version(&self) -> &'static str {
         match self {
-            Self::VisionOs => "1.02",
+            Self::Auto | Self::VisionOs => "1.02",
             Self::Ios => "21.29.1",
             Self::AndroidVr => "1.65.10",
-            Self::WebRemix => "1.20260707.12.00",
+            Self::WebRemix => "1.20261215.06.00",
         }
     }
 
     pub fn client_id(&self) -> &'static str {
         match self {
-            Self::VisionOs => "101",
+            Self::Auto | Self::VisionOs => "101",
             Self::Ios => "5",
             Self::AndroidVr => "28",
             Self::WebRemix => "67",
@@ -61,7 +68,7 @@ impl PlayerClientProfile {
 
     pub fn user_agent(&self) -> &'static str {
         match self {
-            Self::VisionOs => "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+            Self::Auto | Self::VisionOs => "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
             Self::Ios => "com.google.ios.youtube/21.29.1 (iPhone16,2; U; CPU iOS 18_5 like Mac OS X;)",
             Self::AndroidVr => "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
             Self::WebRemix => WEB_USER_AGENT,
@@ -70,7 +77,7 @@ impl PlayerClientProfile {
 
     pub fn origin(&self) -> Option<&'static str> {
         match self {
-            Self::VisionOs => Some(YOUTUBE_ORIGIN),
+            Self::Auto | Self::VisionOs => Some(YOUTUBE_ORIGIN),
             Self::WebRemix => Some(MUSIC_ORIGIN),
             Self::Ios | Self::AndroidVr => None,
         }
@@ -130,14 +137,113 @@ pub struct PlayerResolveResult {
     pub resolve_ms: u64,
 }
 
+#[derive(Clone)]
+struct WebPlayerConfig {
+    web_remix_version: String,
+    player_url: String,
+    player_js: String,
+    signature_timestamp: u64,
+    fetched_at: std::time::Instant,
+}
+
 pub struct InnerTubeClient {
     http: reqwest::Client,
+    web_player_config: RwLock<Option<WebPlayerConfig>>,
+    web_config_lock: Mutex<()>,
+    cipher_solver: Mutex<Option<Arc<EjsCipherSolver>>>,
 }
 
 impl InnerTubeClient {
     pub fn new() -> Result<Self, InnerTubeError> {
         let http = reqwest::Client::builder().tcp_nodelay(true).build()?;
-        Ok(Self { http })
+        Ok(Self {
+            http,
+            web_player_config: RwLock::new(None),
+            web_config_lock: Mutex::new(()),
+            cipher_solver: Mutex::new(None),
+        })
+    }
+
+    async fn get_cipher_solver(&self) -> Result<Arc<EjsCipherSolver>, String> {
+        let mut guard = self.cipher_solver.lock().await;
+        if let Some(existing) = guard.as_ref() {
+            return Ok(Arc::clone(existing));
+        }
+        let solver = tokio::task::spawn_blocking(EjsCipherSolver::new)
+            .await
+            .map_err(|e| format!("cipher thread panic: {e}"))?
+            .map_err(|e| e.to_string())?;
+        let arc = Arc::new(solver);
+        *guard = Some(Arc::clone(&arc));
+        Ok(arc)
+    }
+
+    async fn ensure_web_player_config(&self) -> Option<WebPlayerConfig> {
+        if let Some(cfg) = self.web_player_config.read().await.clone() {
+            if cfg.fetched_at.elapsed().as_secs() < 3600 {
+                return Some(cfg);
+            }
+        }
+
+        let _lock = self.web_config_lock.lock().await;
+        if let Some(cfg) = self.web_player_config.read().await.clone() {
+            if cfg.fetched_at.elapsed().as_secs() < 3600 {
+                return Some(cfg);
+            }
+        }
+
+        let html = self
+            .http
+            .get("https://music.youtube.com/")
+            .header(USER_AGENT, WEB_USER_AGENT)
+            .send()
+            .await
+            .ok()?
+            .text()
+            .await
+            .ok()?;
+
+        let web_remix_version = extract_json_string_field(&html, "PLAYER_CLIENT_VERSION")
+            .or_else(|| extract_json_string_field(&html, "INNERTUBE_CLIENT_VERSION"))
+            .unwrap_or_else(|| PlayerClientProfile::WebRemix.client_version().to_string());
+
+        let js_path = extract_json_string_field(&html, "jsUrl")?;
+        // Prefer standard `player_ias.vflset/en_US/base.js` if `js_path` points to es6/localized variant,
+        // or fetch the exact `jsUrl` from youtube.com.
+        let player_url = if let Some(hash) = extract_player_hash(&js_path) {
+            format!("https://www.youtube.com/s/player/{hash}/player_ias.vflset/en_US/base.js")
+        } else if js_path.starts_with("http") {
+            js_path
+        } else {
+            format!("https://www.youtube.com{js_path}")
+        };
+
+        let player_js = self
+            .http
+            .get(&player_url)
+            .header(USER_AGENT, WEB_USER_AGENT)
+            .send()
+            .await
+            .ok()?
+            .text()
+            .await
+            .ok()?;
+
+        let signature_timestamp = extract_signature_timestamp(&player_js).unwrap_or(20802);
+        debug!(
+            "Fetched YouTube web player config: ver={web_remix_version} sts={signature_timestamp} len={}",
+            player_js.len()
+        );
+
+        let cfg = WebPlayerConfig {
+            web_remix_version,
+            player_url,
+            player_js,
+            signature_timestamp,
+            fetched_at: std::time::Instant::now(),
+        };
+        *self.web_player_config.write().await = Some(cfg.clone());
+        Some(cfg)
     }
 
     /// Fetches a fresh Google `visitorData` token from YouTube's service worker bootstrap.
@@ -194,14 +300,13 @@ impl InnerTubeClient {
         headers.insert("X-YouTube-Client-Name", HeaderValue::from_static("67"));
         headers.insert(
             "X-YouTube-Client-Version",
-            HeaderValue::from_static("1.20260707.12.00"),
+            HeaderValue::from_static("1.20261215.06.00"),
         );
         if let Some(vd) = visitor_data {
             if let Ok(hv) = HeaderValue::from_str(vd) {
                 headers.insert("X-Goog-Visitor-Id", hv);
             }
         }
-        apply_auth_headers(&mut headers, cookie, profile.origin().unwrap_or(YOUTUBE_ORIGIN));
         apply_auth_headers(&mut headers, cookie, MUSIC_ORIGIN);
 
         let resp = self
@@ -228,7 +333,9 @@ impl InnerTubeClient {
         Ok(tracks)
     }
 
-    /// Calls `/youtubei/v1/player` for a specific `PlayerClientProfile` (optionally with a BotGuard PoToken and cookie session).
+    /// Calls `/youtubei/v1/player` for a specific `PlayerClientProfile`, automatically
+    /// injecting `signatureTimestamp` and solving `signatureCipher` / `n` via `yt-dlp/ejs`
+    /// when `WEB_REMIX` (or any ciphered format) is returned.
     pub async fn fetch_player(
         &self,
         video_id: &str,
@@ -238,10 +345,30 @@ impl InnerTubeClient {
         cookie: Option<&str>,
     ) -> Result<PlayerResolveResult, InnerTubeError> {
         let start = std::time::Instant::now();
+        let effective_profile = if profile == PlayerClientProfile::Auto {
+            PlayerClientProfile::VisionOs
+        } else {
+            profile
+        };
+
+        let web_cfg = if effective_profile == PlayerClientProfile::WebRemix {
+            self.ensure_web_player_config().await
+        } else {
+            None
+        };
+
+        let client_version = if effective_profile == PlayerClientProfile::WebRemix {
+            web_cfg
+                .as_ref()
+                .map(|c| c.web_remix_version.as_str())
+                .unwrap_or_else(|| effective_profile.client_version())
+        } else {
+            effective_profile.client_version()
+        };
 
         let mut client_obj = json!({
-            "clientName": profile.client_name(),
-            "clientVersion": profile.client_version(),
+            "clientName": effective_profile.client_name(),
+            "clientVersion": client_version,
             "hl": "en",
             "gl": "US",
         });
@@ -249,17 +376,17 @@ impl InnerTubeClient {
         if let Some(vd) = visitor_data {
             client_obj["visitorData"] = Value::String(vd.to_string());
         }
-        if profile == PlayerClientProfile::VisionOs {
+        if effective_profile == PlayerClientProfile::VisionOs {
             client_obj["deviceMake"] = json!("Apple");
             client_obj["deviceModel"] = json!("RealityDevice17,1");
             client_obj["osName"] = json!("visionOS");
             client_obj["osVersion"] = json!("26.5.23O471");
-        } else if profile == PlayerClientProfile::Ios {
+        } else if effective_profile == PlayerClientProfile::Ios {
             client_obj["deviceMake"] = json!("Apple");
             client_obj["deviceModel"] = json!("iPhone16,2");
             client_obj["osName"] = json!("iOS");
             client_obj["osVersion"] = json!("18.5.0.22F76");
-        } else if profile == PlayerClientProfile::AndroidVr {
+        } else if effective_profile == PlayerClientProfile::AndroidVr {
             client_obj["deviceMake"] = json!("Oculus");
             client_obj["deviceModel"] = json!("Quest 3");
             client_obj["androidSdkVersion"] = json!(32);
@@ -276,6 +403,14 @@ impl InnerTubeClient {
             "racyCheckOk": true
         });
 
+        if let Some(cfg) = &web_cfg {
+            body["playbackContext"] = json!({
+                "contentPlaybackContext": {
+                    "signatureTimestamp": cfg.signature_timestamp
+                }
+            });
+        }
+
         if let Some(pot) = po_token {
             body["serviceIntegrityDimensions"] = json!({ "poToken": pot });
         }
@@ -283,20 +418,18 @@ impl InnerTubeClient {
         let mut headers = HeaderMap::new();
         headers.insert(
             USER_AGENT,
-            HeaderValue::from_str(profile.user_agent()).unwrap_or_else(|_| {
-                HeaderValue::from_static(WEB_USER_AGENT)
-            }),
+            HeaderValue::from_str(effective_profile.user_agent())
+                .unwrap_or_else(|_| HeaderValue::from_static(WEB_USER_AGENT)),
         );
         headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
         headers.insert(
             "X-YouTube-Client-Name",
-            HeaderValue::from_static(profile.client_id()),
+            HeaderValue::from_static(effective_profile.client_id()),
         );
-        headers.insert(
-            "X-YouTube-Client-Version",
-            HeaderValue::from_static(profile.client_version()),
-        );
-        if let Some(origin) = profile.origin() {
+        if let Ok(hv) = HeaderValue::from_str(client_version) {
+            headers.insert("X-YouTube-Client-Version", hv);
+        }
+        if let Some(origin) = effective_profile.origin() {
             if let Ok(hv) = HeaderValue::from_str(origin) {
                 headers.insert(ORIGIN, hv);
             }
@@ -309,11 +442,16 @@ impl InnerTubeClient {
                 headers.insert("X-Goog-Visitor-Id", hv);
             }
         }
-        apply_auth_headers(&mut headers, cookie, profile.origin().unwrap_or(YOUTUBE_ORIGIN));
+        // Only attach Google session cookies to web clients; guest fast-path clients (VISIONOS)
+        // reject mixed web auth headers.
+        if effective_profile == PlayerClientProfile::WebRemix {
+            apply_auth_headers(&mut headers, cookie, MUSIC_ORIGIN);
+        }
 
-        let endpoint = match profile {
+        let endpoint = match effective_profile {
             PlayerClientProfile::WebRemix => format!("{MUSIC_BASE}/player?prettyPrint=false"),
-            PlayerClientProfile::VisionOs
+            PlayerClientProfile::Auto
+            | PlayerClientProfile::VisionOs
             | PlayerClientProfile::Ios
             | PlayerClientProfile::AndroidVr => {
                 format!("{YOUTUBE_ORIGIN}/youtubei/v1/player?prettyPrint=false")
@@ -365,9 +503,13 @@ impl InnerTubeClient {
             .pointer("/playerConfig/audioConfig/loudnessDb")
             .and_then(|v| v.as_f64());
 
-        let mut audio_formats = Vec::new();
-        let mut video_formats = Vec::new();
+        struct RawFormat {
+            info: StreamFormatInfo,
+            parsed_cipher: Option<ParsedSignatureCipher>,
+            raw_direct: Option<String>,
+        }
 
+        let mut raw_formats = Vec::new();
         if let Some(adaptive) = val
             .pointer("/streamingData/adaptiveFormats")
             .and_then(|v| v.as_array())
@@ -379,11 +521,13 @@ impl InnerTubeClient {
                     .unwrap_or_default()
                     .to_string();
                 let is_audio = mime.starts_with("audio/");
-                let direct_url = item
+                let raw_direct = item
                     .get("url")
                     .and_then(|v| v.as_str())
                     .map(|s| s.to_string());
-                let has_signature_cipher = item.get("signatureCipher").is_some();
+                let raw_cipher = item.get("signatureCipher").and_then(|v| v.as_str());
+                let parsed_cipher = raw_cipher.and_then(parse_signature_cipher);
+                let has_signature_cipher = raw_cipher.is_some();
 
                 let info = StreamFormatInfo {
                     itag: item.get("itag").and_then(|v| v.as_u64()).unwrap_or(0),
@@ -401,16 +545,80 @@ impl InnerTubeClient {
                         .and_then(|v| v.as_str())
                         .map(|s| s.to_string()),
                     loudness_db,
-                    direct_url,
+                    direct_url: raw_direct.clone(),
                     has_signature_cipher,
                     is_audio,
                 };
 
-                if is_audio {
-                    audio_formats.push(info);
-                } else {
-                    video_formats.push(info);
+                raw_formats.push(RawFormat {
+                    info,
+                    parsed_cipher,
+                    raw_direct,
+                });
+            }
+        }
+
+        // Solve `signatureCipher` and `n` challenges using QuickJS + yt-dlp/ejs if needed.
+        let cipher_list: Vec<Option<ParsedSignatureCipher>> =
+            raw_formats.iter().map(|r| r.parsed_cipher.clone()).collect();
+        let url_list: Vec<Option<&str>> =
+            raw_formats.iter().map(|r| r.raw_direct.as_deref()).collect();
+        let (sigs, ns) = collect_unique_challenges(&cipher_list, &url_list);
+
+        if !sigs.is_empty() || !ns.is_empty() {
+            let cfg = match web_cfg {
+                Some(c) => Some(c),
+                None => self.ensure_web_player_config().await,
+            };
+            if let Some(cfg) = cfg {
+                match self.get_cipher_solver().await {
+                    Ok(solver) => {
+                        let p_url = cfg.player_url.clone();
+                        let p_js = cfg.player_js.clone();
+                        let solved = tokio::task::spawn_blocking(move || {
+                            solver.solve(&p_url, &p_js, sigs, ns)
+                        })
+                        .await;
+                        match solved {
+                            Ok(Ok(solve_res)) => {
+                                for rf in &mut raw_formats {
+                                    if let Some(c) = &rf.parsed_cipher {
+                                        let sig_val = solve_res.sig_map.get(&c.s).map(|s| s.as_str());
+                                        let n_val = extract_n_param(&c.url)
+                                            .and_then(|n| solve_res.n_map.get(&n).map(|s| s.as_str()));
+                                        if let Some(sig) = sig_val {
+                                            rf.info.direct_url = apply_solved_params(
+                                                &c.url,
+                                                Some((&c.sp, sig)),
+                                                n_val,
+                                            );
+                                        }
+                                    } else if let Some(u) = &rf.raw_direct {
+                                        if let Some(n_key) = extract_n_param(u) {
+                                            if let Some(n_val) = solve_res.n_map.get(&n_key) {
+                                                rf.info.direct_url =
+                                                    apply_solved_params(u, None, Some(n_val));
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Ok(Err(err)) => warn!("EJS cipher solve error: {err}"),
+                            Err(err) => warn!("EJS cipher task join error: {err}"),
+                        }
+                    }
+                    Err(err) => warn!("EJS solver init failed: {err}"),
                 }
+            }
+        }
+
+        let mut audio_formats = Vec::new();
+        let mut video_formats = Vec::new();
+        for rf in raw_formats {
+            if rf.info.is_audio {
+                audio_formats.push(rf.info);
+            } else {
+                video_formats.push(rf.info);
             }
         }
 
@@ -419,7 +627,7 @@ impl InnerTubeClient {
 
         Ok(PlayerResolveResult {
             video_id: video_id.to_string(),
-            client_used: profile.client_name().to_string(),
+            client_used: effective_profile.client_name().to_string(),
             playability_status,
             playability_reason,
             title,
@@ -427,10 +635,41 @@ impl InnerTubeClient {
             length_seconds,
             audio_formats,
             video_formats,
-            media_headers: profile.media_headers(),
+            media_headers: effective_profile.media_headers(),
             resolve_ms: start.elapsed().as_millis() as u64,
         })
     }
+}
+
+fn extract_json_string_field(html: &str, key: &str) -> Option<String> {
+    let needle = format!("\"{key}\":\"");
+    let start = html.find(&needle)? + needle.len();
+    let rest = &html[start..];
+    let end = rest.find('"')?;
+    Some(rest[..end].replace("\\/", "/"))
+}
+
+fn extract_player_hash(js_url: &str) -> Option<String> {
+    let marker = "/s/player/";
+    let idx = js_url.find(marker)? + marker.len();
+    let rest = &js_url[idx..];
+    let end = rest.find('/')?;
+    let hash = &rest[..end];
+    if hash.len() >= 6 {
+        Some(hash.to_string())
+    } else {
+        None
+    }
+}
+
+fn extract_signature_timestamp(player_js: &str) -> Option<u64> {
+    let marker = "signatureTimestamp:";
+    let idx = player_js.find(marker)? + marker.len();
+    let digits: String = player_js[idx..]
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
+    digits.parse().ok()
 }
 
 fn apply_auth_headers(headers: &mut HeaderMap, cookie: Option<&str>, origin: &str) {
@@ -648,63 +887,35 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "hits live YouTube Music InnerTube endpoints"]
-    async fn live_innertube_search_and_player_resolve() {
-        let client = InnerTubeClient::new().expect("client init");
-        let vd = client.fetch_visitor_data().await.expect("visitorData");
-        assert!(vd.starts_with("Cg"));
+    #[ignore = "hits live YouTube Music InnerTube + EJS QuickJS"]
+    async fn live_web_remix_ejs_cipher_resolves_playable_urls() {
+        let client = InnerTubeClient::new().expect("client");
+        let cfg = client.ensure_web_player_config().await.expect("web_cfg");
+        println!("player_url={} sts={} js_len={}", cfg.player_url, cfg.signature_timestamp, cfg.player_js.len());
 
-        let songs = client
-            .search_songs("Daft Punk Get Lucky", Some(&vd), None)
-            .await
-            .expect("search_songs");
-        assert!(!songs.is_empty(), "expected search results from YouTube Music");
-
-        let first = &songs[0];
-        println!(
-            "Top search hit: {} - {} ({})",
-            first.title, first.artist, first.video_id
-        );
-
-        let player = client
+        let vd = client.fetch_visitor_data().await.expect("vd");
+        let res = client
             .fetch_player(
-                &first.video_id,
-                PlayerClientProfile::VisionOs,
+                "7_lZzb13nGw",
+                PlayerClientProfile::WebRemix,
                 Some(&vd),
                 None,
                 None,
             )
             .await
             .expect("fetch_player");
-        println!(
-            "Player status={} resolve_ms={} audio_formats={} video_formats={}",
-            player.playability_status,
-            player.resolve_ms,
-            player.audio_formats.len(),
-            player.video_formats.len()
-        );
-        assert_eq!(player.playability_status, "OK");
-        let audio = player
-            .audio_formats
-            .iter()
-            .find(|f| f.direct_url.is_some())
-            .expect("expected at least one direct audio stream URL");
 
-        let http = reqwest::Client::new();
-        let mut req = http
-            .get(audio.direct_url.as_ref().unwrap())
-            .header("Range", "bytes=0-");
-        for (k, v) in &player.media_headers {
-            req = req.header(k, v);
-        }
-        let media_resp = req.send().await.expect("media fetch");
-        assert!(media_resp.status().is_success());
-        let downloaded = media_resp.bytes().await.expect("media bytes");
-        println!("Downloaded full track bytes={}", downloaded.len());
+        println!(
+            "WEB_REMIX status={} resolve_ms={} audio={} direct_audio={}",
+            res.playability_status,
+            res.resolve_ms,
+            res.audio_formats.len(),
+            res.audio_formats.iter().filter(|f| f.direct_url.is_some()).count()
+        );
+        assert_eq!(res.playability_status, "OK");
         assert!(
-            downloaded.len() > 1_500_000,
-            "expected >1.5MB full track without 1MB cutoff, got {}",
-            downloaded.len()
+            res.audio_formats.iter().any(|f| f.direct_url.is_some()),
+            "expected EJS to deobfuscate at least one direct URL"
         );
     }
 }
