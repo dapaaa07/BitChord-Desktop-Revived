@@ -1,24 +1,28 @@
 import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { FullscreenPlayer, type FullscreenLayoutMode } from "./components/FullscreenPlayer";
 import {
+  BitChordLogoIcon,
+  ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
-  CompassIcon,
+  DownloadIcon,
   ExpandIcon,
-  FolderMusicIcon,
   HistoryIcon,
   HomeIcon,
+  LibraryStackIcon,
+  LocalShelfIcon,
   LyricsIcon,
+  NewGridIcon,
   NextIcon,
   PauseIcon,
   PlayIcon,
   PlusIcon,
   PrevIcon,
   QueueIcon,
+  RadioIcon,
   RefreshIcon,
   SearchIcon,
   SettingsIcon,
-  SidebarIcon,
   SlidersIcon,
   VolumeIcon,
 } from "./components/Icons";
@@ -68,7 +72,10 @@ type NavPage =
   | "home"
   | "explore"
   | "search"
+  | "radio"
+  | "library"
   | "history"
+  | "downloads"
   | "local"
   | "audio"
   | "settings";
@@ -168,6 +175,7 @@ export function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = createSignal(
     localStorage.getItem("bitchord_sidebar_collapsed") === "1"
   );
+  const [playlistsOpen, setPlaylistsOpen] = createSignal(true);
   const [theme, setTheme] = createSignal<AstraTheme>(
     (localStorage.getItem("bitchord_theme") as AstraTheme) || "dark"
   );
@@ -678,13 +686,19 @@ export function App() {
       case "home":
         return "Home";
       case "explore":
-        return "Explore";
+        return "New";
       case "search":
         return "Search";
+      case "radio":
+        return "Radio";
+      case "library":
+        return "Library";
       case "history":
-        return "Recently Played";
+        return "History";
+      case "downloads":
+        return "Downloads";
       case "local":
-        return "Local Audio";
+        return "Local Music";
       case "audio":
         return "Audio Engine & DSP";
       case "settings":
@@ -739,44 +753,37 @@ export function App() {
   );
 
   const isOverlayHomePanel = () =>
-    sidePanelOpen() && (page() === "home" || page() === "explore");
+    sidePanelOpen() && (page() === "home" || page() === "explore" || page() === "radio");
 
   const activeDurationMs = () =>
     audioState().durationMs ?? parseDurationHintMs(currentTrack()?.duration) ?? 0;
 
   return (
     <div classList={{ "astra-shell": true, "sidebar-collapsed": sidebarCollapsed() }}>
-      {/* Apple Music Visual Astra Left Sidebar */}
+      {/* BitChord Original Left Sidebar */}
       <aside class="astra-sidebar">
         <div class="sidebar-brand">
-          <div class="brand-left">
-            <button
-              type="button"
-              class="brand-mark-btn"
-              onClick={toggleSidebar}
-              title={sidebarCollapsed() ? "Expand Sidebar (Ctrl+B)" : "Minimize Sidebar (Ctrl+B)"}
-            >
-              <div class="brand-mark">BC</div>
-            </button>
+          <button
+            type="button"
+            class="brand-left brand-mark-btn"
+            onClick={() => (sidebarCollapsed() ? toggleSidebar() : navigate("home"))}
+            title="BitChord"
+          >
+            <BitChordLogoIcon size={24} class="brand-wave-icon" />
             <span class="brand-name">BitChord</span>
-          </div>
-          <span class="kbd-chip brand-chip">Rust</span>
+          </button>
+          <button
+            type="button"
+            class="sidebar-collapse-btn"
+            onClick={toggleSidebar}
+            title={sidebarCollapsed() ? "Expand Sidebar (Ctrl+B)" : "Minimize Sidebar (Ctrl+B)"}
+          >
+            {sidebarCollapsed() ? <ChevronRightIcon size={15} /> : <ChevronLeftIcon size={15} />}
+          </button>
         </div>
-
-        <button
-          type="button"
-          class="sidebar-search-btn"
-          title="Quick Search (Ctrl+K)"
-          onClick={() => setQuickSearchOpen(true)}
-        >
-          <SearchIcon size={15} />
-          <span class="nav-text">Search</span>
-          <span class="kbd-chip nav-text">Ctrl+K</span>
-        </button>
 
         <div class="sidebar-scroll">
           <div class="nav-section">
-            <div class="nav-label">Discover</div>
             <button
               type="button"
               classList={{ "nav-item": true, active: page() === "home" }}
@@ -788,23 +795,40 @@ export function App() {
             <button
               type="button"
               classList={{ "nav-item": true, active: page() === "explore" }}
-              title="Explore"
+              title="New"
               onClick={() => navigate("explore")}
             >
-              <CompassIcon /> <span class="nav-text">Explore</span>
+              <NewGridIcon /> <span class="nav-text">New</span>
             </button>
             <button
               type="button"
               classList={{ "nav-item": true, active: page() === "search" }}
-              title="Search"
+              title="Search (Ctrl+K for Quick Search)"
               onClick={() => navigate("search")}
             >
               <SearchIcon /> <span class="nav-text">Search</span>
             </button>
+            <button
+              type="button"
+              classList={{ "nav-item": true, active: page() === "radio" }}
+              title="Radio"
+              onClick={() => navigate("radio")}
+            >
+              <RadioIcon /> <span class="nav-text">Radio</span>
+            </button>
+            <button
+              type="button"
+              classList={{ "nav-item": true, active: page() === "library" }}
+              title="Library"
+              onClick={() => navigate("library")}
+            >
+              <LibraryStackIcon /> <span class="nav-text">Library</span>
+            </button>
           </div>
 
+          <div class="sidebar-divider" />
+
           <div class="nav-section">
-            <div class="nav-label">Library</div>
             <button
               type="button"
               classList={{ "nav-item": true, active: page() === "history" }}
@@ -815,19 +839,46 @@ export function App() {
             </button>
             <button
               type="button"
+              classList={{ "nav-item": true, active: page() === "downloads" }}
+              title="Downloads"
+              onClick={() => navigate("downloads")}
+            >
+              <DownloadIcon /> <span class="nav-text">Downloads</span>
+            </button>
+            <button
+              type="button"
               classList={{ "nav-item": true, active: page() === "local" }}
-              title="Local Audio"
+              title="Local Music"
               onClick={() => navigate("local")}
             >
-              <FolderMusicIcon /> <span class="nav-text">Local Audio</span>
+              <LocalShelfIcon /> <span class="nav-text">Local Music</span>
             </button>
           </div>
 
-          <div class="nav-section">
-            <div class="nav-label">Studio Engine</div>
+          <div class="sidebar-divider" />
+
+          <div class="playlists-block">
             <button
               type="button"
-              classList={{ "nav-item": true, active: page() === "audio" }}
+              class="playlists-header-btn"
+              onClick={() => setPlaylistsOpen((v) => !v)}
+            >
+              <span>Playlists</span>
+              <span classList={{ "playlists-chevron": true, closed: !playlistsOpen() }}>
+                <ChevronDownIcon size={14} />
+              </span>
+            </button>
+            <Show when={playlistsOpen()}>
+              <p class="playlists-empty">Your playlists will appear here</p>
+            </Show>
+          </div>
+        </div>
+
+        <div class="sidebar-footer">
+          <div class="sidebar-engine-row">
+            <button
+              type="button"
+              classList={{ "nav-item": true, compact: true, active: page() === "audio" }}
               title="Audio & DSP"
               onClick={() => navigate("audio")}
             >
@@ -835,33 +886,15 @@ export function App() {
             </button>
             <button
               type="button"
-              classList={{ "nav-item": true, active: page() === "settings" }}
+              classList={{ "nav-item": true, compact: true, active: page() === "settings" }}
               title="Settings"
               onClick={() => navigate("settings")}
             >
               <SettingsIcon /> <span class="nav-text">Settings</span>
             </button>
           </div>
-        </div>
 
-        <div class="sidebar-footer">
-          <Show
-            when={!sidebarCollapsed()}
-            fallback={
-              <button
-                type="button"
-                class="session-pill-btn compact"
-                title={`Theme: ${theme()} (Click to cycle)`}
-                onClick={() =>
-                  setTheme((t) =>
-                    t === "dark" ? "pitch_black" : t === "pitch_black" ? "light" : "dark"
-                  )
-                }
-              >
-                <span>{theme() === "dark" ? "D" : theme() === "pitch_black" ? "O" : "L"}</span>
-              </button>
-            }
-          >
+          <Show when={!sidebarCollapsed()}>
             <div class="theme-segmented" title="Visual Astra Theme">
               <button
                 type="button"
@@ -886,16 +919,6 @@ export function App() {
               </button>
             </div>
           </Show>
-
-          <button
-            type="button"
-            class="session-pill-btn"
-            title={ytSignedIn() ? "YouTube Signed In" : "Guest Session (Click for Settings)"}
-            onClick={() => navigate("settings")}
-          >
-            <span class="nav-text">{ytSignedIn() ? "YouTube Signed In" : "Guest Session"}</span>
-            <span classList={{ "session-dot": true, online: ytSignedIn() }} />
-          </button>
         </div>
       </aside>
 
@@ -903,14 +926,6 @@ export function App() {
       <div class="astra-workspace">
         <header class="astra-topbar">
           <div class="topbar-left">
-            <button
-              type="button"
-              classList={{ "icon-square-btn": true, active: !sidebarCollapsed() }}
-              onClick={toggleSidebar}
-              title={sidebarCollapsed() ? "Expand Sidebar (Ctrl+B)" : "Minimize Sidebar (Ctrl+B)"}
-            >
-              <SidebarIcon />
-            </button>
             <div class="history-btns">
               <button
                 type="button"
@@ -1010,11 +1025,11 @@ export function App() {
               </Show>
             </Show>
 
-            {/* EXPLORE VIEW */}
+            {/* NEW / EXPLORE VIEW */}
             <Show when={page() === "explore"}>
               <div class="home-hero">
                 <div>
-                  <h2>Explore</h2>
+                  <h2>New</h2>
                   <p>Discover trending tracks, new releases, and curated shelves.</p>
                 </div>
                 <button type="button" class="pill-btn" onClick={() => void loadExplore()}>
@@ -1025,13 +1040,89 @@ export function App() {
                 <div class="astra-card">
                   <p class="secondary" style={{ margin: 0 }}>
                     {exploreLoading()
-                      ? "Fetching YouTube Music Explore feed..."
-                      : "Click Reload to fetch trending Explore shelves."}
+                      ? "Fetching YouTube Music New & Explore feed..."
+                      : "Click Reload to fetch trending shelves."}
                   </p>
                 </div>
               }>
                 <For each={exploreShelves()}>{renderShelfRow}</For>
               </Show>
+            </Show>
+
+            {/* RADIO VIEW */}
+            <Show when={page() === "radio"}>
+              <div class="home-hero">
+                <div>
+                  <h2>Radio</h2>
+                  <p>Endless YouTube Music stations &amp; continuous mix queues.</p>
+                </div>
+                <button
+                  type="button"
+                  class="pill-btn primary"
+                  onClick={() => void playTrack(currentTrack() ?? STARTER_PICKS[0])}
+                >
+                  Start Station
+                </button>
+              </div>
+              {renderShelfRow({
+                title: "Featured Stations",
+                items: homeShelves()[0]?.items ?? STARTER_PICKS,
+              })}
+            </Show>
+
+            {/* LIBRARY VIEW */}
+            <Show when={page() === "library"}>
+              <div class="astra-card">
+                <div class="shelf-header">
+                  <h3>Library</h3>
+                  <button type="button" class="pill-btn" onClick={() => navigate("settings")}>
+                    {ytSignedIn() ? "YouTube Synced" : "Sign In for Sync"}
+                  </button>
+                </div>
+                <p class="secondary">
+                  Quick access to your recently played tracks and saved sessions.
+                </p>
+                <Show when={historyTracks().length > 0}>
+                  <div class="track-list" style={{ "margin-top": "12px" }}>
+                    <For each={historyTracks().slice(0, 12)}>
+                      {(track) => (
+                        <div class="track-row" onClick={() => void playTrack(track)}>
+                          <TrackArt
+                            class="row-thumb"
+                            url={track.thumbnailUrl}
+                            videoId={track.videoId}
+                            title={track.title}
+                            size={120}
+                          />
+                          <div class="row-text">
+                            <div class="row-title">{track.title}</div>
+                            <div class="row-sub">{track.artist}</div>
+                          </div>
+                          <span class="row-duration">{track.duration ?? ""}</span>
+                        </div>
+                      )}
+                    </For>
+                  </div>
+                </Show>
+              </div>
+            </Show>
+
+            {/* DOWNLOADS VIEW */}
+            <Show when={page() === "downloads"}>
+              <div class="astra-card">
+                <h3>Downloads</h3>
+                <p class="secondary">
+                  Offline tracks &amp; cached audio streams will appear here. You can also play FLAC/WAV/MP3 directly from Local Music.
+                </p>
+                <button
+                  type="button"
+                  class="pill-btn"
+                  style={{ "margin-top": "10px" }}
+                  onClick={() => navigate("local")}
+                >
+                  Open Local Music
+                </button>
+              </div>
             </Show>
 
             {/* SEARCH VIEW */}
@@ -1161,7 +1252,7 @@ export function App() {
                 </p>
                 <div class="search-bar-hero" style={{ "margin-top": "12px" }}>
                   <div class="search-input-wrap">
-                    <FolderMusicIcon size={16} />
+                    <LocalShelfIcon size={16} />
                     <input
                       type="text"
                       value={localPath()}

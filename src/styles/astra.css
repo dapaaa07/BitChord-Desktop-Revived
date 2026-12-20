@@ -253,12 +253,6 @@ input[type="search"] {
 .sidebar-collapsed .nav-section {
   width: 100%;
   align-items: center;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--divider);
-}
-
-.sidebar-collapsed .nav-section:last-child {
-  border-bottom: none;
 }
 
 .sidebar-collapsed .nav-item {
@@ -266,6 +260,10 @@ input[type="search"] {
   height: 38px;
   padding: 0;
   justify-content: center;
+}
+
+.sidebar-collapsed .nav-item.active::before {
+  display: none;
 }
 
 .sidebar-collapsed .sidebar-footer {
@@ -286,7 +284,7 @@ input[type="search"] {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 2px 8px 4px;
+  padding: 4px 6px 8px;
 }
 
 .brand-left {
@@ -295,24 +293,112 @@ input[type="search"] {
   gap: 10px;
 }
 
-.brand-mark {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: linear-gradient(145deg, #fa586a 0%, #d42b4f 100%);
-  color: #ffffff;
-  font-weight: 800;
-  font-size: 12px;
-  display: grid;
-  place-items: center;
-  letter-spacing: -0.02em;
-  box-shadow: 0 4px 14px rgba(250, 88, 106, 0.35);
+.brand-mark-btn {
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  color: var(--fg);
+}
+
+.brand-wave-icon {
+  color: var(--fg);
+  flex-shrink: 0;
 }
 
 .brand-name {
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+}
+
+.sidebar-collapse-btn {
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--secondary);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.sidebar-collapse-btn:hover {
+  background: var(--row-hover);
+  color: var(--fg);
+}
+
+.sidebar-divider {
+  height: 1px;
+  width: 100%;
+  background: var(--divider);
+  margin: 4px 0;
+}
+
+.playlists-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 4px;
+}
+
+.playlists-header-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.playlists-header-btn:hover {
+  background: var(--row-hover);
+  color: var(--fg);
+}
+
+.playlists-chevron {
+  display: grid;
+  place-items: center;
+  transition: transform 150ms ease;
+}
+
+.playlists-chevron.closed {
+  transform: rotate(-90deg);
+}
+
+.playlists-empty {
+  margin: 2px 8px 6px;
+  font-size: 12px;
+  color: var(--secondary);
+  opacity: 0.72;
+}
+
+.sidebar-engine-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sidebar-collapsed .sidebar-brand {
+  justify-content: center;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 0 6px;
+}
+
+.sidebar-collapsed .brand-name,
+.sidebar-collapsed .nav-text,
+.sidebar-collapsed .nav-label,
+.sidebar-collapsed .playlists-block {
+  display: none;
 }
 
 .sidebar-search-btn {
@@ -363,34 +449,60 @@ input[type="search"] {
 }
 
 .nav-item {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
-  padding: 8px 10px;
-  border: none;
-  border-radius: 8px;
+  padding: 9px 12px 9px 16px;
+  border: 1px solid transparent;
+  border-radius: 10px;
   background: transparent;
-  color: var(--fg);
+  color: var(--secondary);
   font-size: 13.5px;
   font-weight: 500;
   cursor: pointer;
   text-align: left;
-  transition: background 120ms ease, color 120ms ease;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.nav-item.compact {
+  padding: 7px 12px;
+  font-size: 12.5px;
 }
 
 .nav-item svg {
   color: var(--secondary);
   flex-shrink: 0;
+  transition: color 120ms ease;
 }
 
 .nav-item:hover {
   background: var(--row-hover);
+  color: var(--fg);
+}
+
+.nav-item:hover svg {
+  color: var(--fg);
 }
 
 .nav-item.active {
   background: var(--nav-selected);
+  border-color: var(--card-edge);
+  color: var(--fg);
   font-weight: 600;
+}
+
+.nav-item.active::before {
+  content: "";
+  position: absolute;
+  left: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 18px;
+  border-radius: 99px;
+  background: var(--nav-accent);
 }
 
 .nav-item.active svg {

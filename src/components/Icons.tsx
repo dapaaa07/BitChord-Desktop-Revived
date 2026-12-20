@@ -2,16 +2,41 @@ import type { Component } from "solid-js";
 
 type IconProps = { size?: number; class?: string };
 
-export const HomeIcon: Component<IconProps> = (p) => (
-  <svg width={p.size ?? 17} height={p.size ?? 17} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class={p.class}>
-    <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />
+export const BitChordLogoIcon: Component<IconProps> = (p) => (
+  <svg width={p.size ?? 24} height={p.size ?? 24} viewBox="0 0 28 24" fill="none" class={p.class}>
+    <path
+      d="M2.5 5.2C9.5 8.6 18.5 8.6 25.5 5.2"
+      stroke="currentColor"
+      stroke-width="2.6"
+      stroke-linecap="round"
+    />
+    <path
+      d="M4.2 11.4C10.2 14.3 17.8 14.3 23.8 11.4"
+      stroke="currentColor"
+      stroke-width="2.5"
+      stroke-linecap="round"
+    />
+    <path
+      d="M6.4 17.4C11.2 19.7 16.8 19.7 21.6 17.4"
+      stroke="currentColor"
+      stroke-width="2.4"
+      stroke-linecap="round"
+    />
   </svg>
 );
 
-export const CompassIcon: Component<IconProps> = (p) => (
-  <svg width={p.size ?? 17} height={p.size ?? 17} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class={p.class}>
-    <circle cx="12" cy="12" r="9" />
-    <polygon points="15.5 8.5 13.8 13.8 8.5 15.5 10.2 10.2 15.5 8.5" fill="currentColor" stroke="none" />
+export const HomeIcon: Component<IconProps> = (p) => (
+  <svg width={p.size ?? 17} height={p.size ?? 17} viewBox="0 0 24 24" fill="currentColor" class={p.class}>
+    <path d="M11.37 2.27a1 1 0 0 1 1.26 0l8 6.5A1 1 0 0 1 21 9.55V20a1.5 1.5 0 0 1-1.5 1.5h-4.75a.75.75 0 0 1-.75-.75V15a1 1 0 0 0-1-1h-2a1 1 0 0 0-1 1v5.75a.75.75 0 0 1-.75.75H4.5A1.5 1.5 0 0 1 3 20V9.55a1 1 0 0 1 .37-.78l8-6.5Z" />
+  </svg>
+);
+
+export const NewGridIcon: Component<IconProps> = (p) => (
+  <svg width={p.size ?? 17} height={p.size ?? 17} viewBox="0 0 24 24" fill="currentColor" class={p.class}>
+    <rect x="3.5" y="3.5" width="7.2" height="7.2" rx="1.6" />
+    <rect x="13.3" y="3.5" width="7.2" height="7.2" rx="1.6" />
+    <rect x="3.5" y="13.3" width="7.2" height="7.2" rx="1.6" />
+    <rect x="13.3" y="13.3" width="7.2" height="7.2" rx="1.6" />
   </svg>
 );
 
@@ -22,22 +47,50 @@ export const SearchIcon: Component<IconProps> = (p) => (
   </svg>
 );
 
-export const HistoryIcon: Component<IconProps> = (p) => (
-  <svg width={p.size ?? 17} height={p.size ?? 17} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class={p.class}>
-    <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
-    <path d="M3 3v5h5" />
-    <path d="M12 7v5l3 2" />
+export const RadioIcon: Component<IconProps> = (p) => (
+  <svg width={p.size ?? 17} height={p.size ?? 17} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" class={p.class}>
+    <circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none" />
+    <path d="M8.5 8.5a5 5 0 0 0 0 7" />
+    <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+    <path d="M5.6 5.6a9 9 0 0 0 0 12.8" />
+    <path d="M18.4 5.6a9 9 0 0 1 0 12.8" />
   </svg>
 );
 
-export const FolderMusicIcon: Component<IconProps> = (p) => (
+export const LibraryStackIcon: Component<IconProps> = (p) => (
+  <svg width={p.size ?? 17} height={p.size ?? 17} viewBox="0 0 24 24" fill="currentColor" class={p.class}>
+    <rect x="7" y="3" width="10" height="1.8" rx="0.9" opacity="0.55" />
+    <rect x="5.5" y="6" width="13" height="2" rx="1" opacity="0.8" />
+    <rect x="4.5" y="9.2" width="15" height="11.8" rx="2.4" />
+  </svg>
+);
+
+export const HistoryIcon: Component<IconProps> = (p) => (
   <svg width={p.size ?? 17} height={p.size ?? 17} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class={p.class}>
-    <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M12 7.5V12l3 2" />
+  </svg>
+);
+
+export const DownloadIcon: Component<IconProps> = (p) => (
+  <svg width={p.size ?? 17} height={p.size ?? 17} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class={p.class}>
+    <path d="M12 4v11" />
+    <polyline points="7.5 11.5 12 16 16.5 11.5" />
+    <path d="M5 19.5h14" />
+  </svg>
+);
+
+export const LocalShelfIcon: Component<IconProps> = (p) => (
+  <svg width={p.size ?? 17} height={p.size ?? 17} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" class={p.class}>
+    <line x1="5" y1="5" x2="5" y2="19" />
+    <line x1="9" y1="5" x2="9" y2="19" />
+    <line x1="13" y1="5" x2="13" y2="19" />
+    <line x1="16.5" y1="5.2" x2="19.5" y2="18.8" />
   </svg>
 );
 
 export const SlidersIcon: Component<IconProps> = (p) => (
-  <svg width={p.size ?? 17} height={p.size ?? 17} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class={p.class}>
+  <svg width={p.size ?? 16} height={p.size ?? 16} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class={p.class}>
     <line x1="4" y1="21" x2="4" y2="14" />
     <line x1="4" y1="10" x2="4" y2="3" />
     <line x1="12" y1="21" x2="12" y2="12" />
@@ -51,7 +104,7 @@ export const SlidersIcon: Component<IconProps> = (p) => (
 );
 
 export const SettingsIcon: Component<IconProps> = (p) => (
-  <svg width={p.size ?? 17} height={p.size ?? 17} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class={p.class}>
+  <svg width={p.size ?? 16} height={p.size ?? 16} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class={p.class}>
     <circle cx="12" cy="12" r="3" />
     <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.4 1.13H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
   </svg>
