@@ -215,3 +215,37 @@ export const SpotifyIcon: Component<IconProps> = (p) => (
     <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2Zm4.58 14.42c-.18.3-.57.39-.86.21-2.36-1.44-5.34-1.77-8.85-.97-.34.08-.68-.13-.76-.47-.08-.34.13-.68.47-.76 3.84-.88 7.13-.5 9.79 1.13.3.18.39.57.21.86Zm1.22-2.72c-.23.37-.71.49-1.08.26-2.7-1.66-6.82-2.14-10.01-1.17-.42.13-.86-.11-.99-.52-.13-.42.11-.86.52-.99 3.65-1.11 8.18-.57 11.3 1.34.37.23.49.71.26 1.08Zm.11-2.83C14.67 8.95 9.33 8.77 6.24 9.71c-.5.15-1.03-.13-1.18-.63-.15-.5.13-1.03.63-1.18 3.55-1.08 9.45-.87 13.18 1.35.45.27.6.85.33 1.3-.27.45-.85.6-1.29.32Z" />
   </svg>
 );
+
+export const MoodEnergyIcon: Component<IconProps> = (p) => (
+  <svg width={p.size ?? 92} height={p.size ?? 92} viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" class={p.class}>
+    <polygon points="56,14 24,54 48,54 42,86 76,46 52,46" />
+  </svg>
+);
+
+export const MoodRelaxIcon: Component<IconProps> = (p) => (
+  <svg width={p.size ?? 92} height={p.size ?? 92} viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="1.8" class={p.class}>
+    <ellipse cx="50" cy="70" rx="28" ry="12" />
+    <ellipse cx="50" cy="49" rx="21" ry="9.5" />
+    <ellipse cx="50" cy="31" rx="14" ry="7.5" />
+  </svg>
+);
+
+export const MoodBlueIcon: Component<IconProps> = (p) => (
+  <svg width={p.size ?? 92} height={p.size ?? 92} viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" class={p.class}>
+    <path d="M26 30 C52 18, 76 28, 72 40 C68 50, 32 48, 34 58 C36 68, 66 64, 64 74 C62 82, 42 82, 44 88" />
+  </svg>
+);
+
+export const MoodSparkleIcon: Component<IconProps> = (p) => (
+  <svg width={p.size ?? 92} height={p.size ?? 92} viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" class={p.class}>
+    <path d="M50 12 Q55 45 88 50 Q55 55 50 88 Q45 55 12 50 Q45 45 50 12 Z" />
+  </svg>
+);
+
+export const MoodFocusIcon: Component<IconProps> = (p) => (
+  <svg width={p.size ?? 92} height={p.size ?? 92} viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="1.8" class={p.class}>
+    <circle cx="50" cy="50" r="34" />
+    <circle cx="50" cy="50" r="22" />
+    <circle cx="50" cy="50" r="10" />
+  </svg>
+);

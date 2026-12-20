@@ -74,6 +74,9 @@ export interface SearchTrackResult {
   artist: string;
   duration: string | null;
   thumbnailUrl: string | null;
+  subtitle?: string | null;
+  browseId?: string | null;
+  playlistId?: string | null;
 }
 
 export interface HomeShelf {

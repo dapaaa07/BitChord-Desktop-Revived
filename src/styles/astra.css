@@ -784,6 +784,309 @@ input[type="search"] {
   text-overflow: ellipsis;
 }
 
+/* BitChord Original Home Page */
+.home-page {
+  display: flex;
+  flex-direction: column;
+}
+
+.home-hero.clean {
+  align-items: center;
+  margin-bottom: 18px;
+}
+
+.home-hero.clean h2 {
+  font-size: 32px;
+  font-weight: 800;
+  margin: 0;
+}
+
+.top-picks-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+@media (max-width: 1120px) {
+  .top-picks-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.top-pick-card {
+  position: relative;
+  aspect-ratio: 3 / 3.65;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 16px;
+  color: #ffffff;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease;
+}
+
+.top-pick-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.38);
+}
+
+.top-pick-art {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+.top-pick-art img,
+.top-pick-art .track-art-fallback {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.top-pick-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.04) 35%, rgba(16, 16, 20, 0.86) 100%);
+}
+
+.top-pick-card.discovery-pick {
+  background:
+    conic-gradient(from 40deg at 95% 50%, #3743a8 0deg, #1d5d96 55deg, #0d8278 110deg, #2d2c96 190deg, #522ca4 280deg, #3743a8 360deg);
+}
+
+.top-pick-card.personal-pick {
+  background:
+    linear-gradient(135deg, #ff7043 0%, #f43f5e 52%, #e11d48 100%);
+}
+
+.top-pick-card.mood-gold-pick {
+  background: linear-gradient(160deg, #f3b200 0%, #e69d00 100%);
+}
+
+.top-pick-wave {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 2;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.top-pick-center-art {
+  position: absolute;
+  inset: 0;
+  bottom: 54px;
+  display: grid;
+  place-items: center;
+  z-index: 1;
+  color: rgba(255, 255, 255, 0.88);
+  pointer-events: none;
+}
+
+.top-pick-content {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.top-pick-kicker {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.top-pick-title {
+  font-size: 16.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.top-pick-sub {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.78);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 4-Column Song Matrix (Recents, Song mixes, Trending) */
+.songs-matrix-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px 16px;
+}
+
+@media (max-width: 1120px) {
+  .songs-matrix-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.matrix-song-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  cursor: pointer;
+  min-width: 0;
+  transition: background 120ms ease;
+}
+
+.matrix-song-row:hover {
+  background: var(--row-hover);
+}
+
+.matrix-song-row.active {
+  background: var(--nav-accent-soft);
+}
+
+.matrix-song-row.active .row-title {
+  color: var(--nav-accent);
+}
+
+.matrix-more-btn {
+  border: none;
+  background: transparent;
+  color: var(--secondary);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: 6px;
+  opacity: 0.65;
+}
+
+.matrix-song-row:hover .matrix-more-btn {
+  opacity: 1;
+  background: var(--card-inset);
+}
+
+/* Find Your Mood (5 Squares) */
+.find-mood-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
+}
+
+@media (max-width: 1080px) {
+  .find-mood-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.mood-square-card {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  border-radius: 14px;
+  overflow: hidden;
+  padding: 14px;
+  cursor: pointer;
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease;
+}
+
+.mood-square-card:hover {
+  transform: translateY(-2px) scale(1.015);
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.32);
+}
+
+.mood-energy {
+  background: #17a54b;
+}
+
+.mood-relax {
+  background: #2bb1f6;
+}
+
+.mood-blue {
+  background: #1e32a8;
+}
+
+.mood-feelgood {
+  background: #efb000;
+}
+
+.mood-focus {
+  background: #ef7800;
+}
+
+.mood-wave {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  opacity: 0.92;
+}
+
+.mood-center-svg {
+  position: absolute;
+  inset: 0;
+  bottom: 24px;
+  display: grid;
+  place-items: center;
+  color: rgba(255, 255, 255, 0.9);
+  pointer-events: none;
+}
+
+.mood-square-title {
+  position: relative;
+  z-index: 2;
+  font-size: 13.5px;
+  font-weight: 700;
+  margin-top: auto;
+}
+
+.text-link-btn {
+  border: none;
+  background: transparent;
+  color: var(--secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.text-link-btn:hover {
+  color: var(--fg);
+}
+
+.shelf-scroll-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px solid var(--card-edge);
+  background: var(--card-inset);
+  color: var(--secondary);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.shelf-scroll-btn:hover {
+  color: var(--fg);
+  background: var(--row-hover);
+}
+
+/* Widescreen Video Cards inside Home Shelves */
+.track-card.wide {
+  width: 256px;
+}
+
+.track-card-art-wrap.wide {
+  width: 256px;
+  height: 144px;
+}
+
 .sidebar-engine-row {
   display: flex;
   flex-direction: column;

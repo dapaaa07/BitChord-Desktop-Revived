@@ -12,6 +12,11 @@ import {
   LibraryStackIcon,
   LocalShelfIcon,
   LyricsIcon,
+  MoodBlueIcon,
+  MoodEnergyIcon,
+  MoodFocusIcon,
+  MoodRelaxIcon,
+  MoodSparkleIcon,
   NewGridIcon,
   NextIcon,
   PauseIcon,
@@ -528,6 +533,31 @@ export function App() {
     track: SearchTrackResult,
     options?: { skipPrevPush?: boolean; keepQueue?: boolean }
   ) => {
+    // Handle Album / Mix / Playlist cards that carry browseId or playlistId instead of a direct videoId
+    if (!track.videoId && (track.browseId || track.playlistId)) {
+      setResolvingTrack(true);
+      setStatusError("");
+      try {
+        const targetBrowse =
+          track.browseId ||
+          (track.playlistId!.startsWith("VL")
+            ? track.playlistId!
+            : `VL${track.playlistId!}`);
+        const list = await ytBrowseCategoryTracks(targetBrowse, null, track.title);
+        if (list.length > 0) {
+          setQueue(list.slice(1));
+          await playTrack(list[0], { keepQueue: true });
+          return;
+        }
+        setStatusError(`No playable tracks found inside "${track.title}"`);
+      } catch (e) {
+        setStatusError(String(e));
+      } finally {
+        setResolvingTrack(false);
+      }
+      return;
+    }
+
     const previous = currentTrack();
     if (!options?.skipPrevPush && previous && previous.videoId !== track.videoId) {
       setPlayedStack((s) => [...s.slice(-24), previous]);
@@ -925,51 +955,122 @@ export function App() {
     }
   };
 
-  const renderShelfRow = (shelf: HomeShelf) => (
-    <section class="shelf-section">
-      <div class="shelf-header">
-        <h3>{shelf.title}</h3>
-      </div>
-      <div class="shelf-row">
-        <For each={shelf.items}>
-          {(item) => {
-            const isCurrent = () => currentTrack()?.videoId === item.videoId;
-            return (
-              <div
-                classList={{ "track-card": true, playing: isCurrent() }}
-                onClick={() => void playTrack(item)}
-              >
-                <div class="track-card-art-wrap">
-                  <TrackArt
-                    url={item.thumbnailUrl}
-                    videoId={item.videoId}
-                    title={item.title}
-                    size={360}
-                  />
-                  <button
-                    type="button"
-                    class="card-queue-btn"
-                    title="Add to Queue"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      addToQueue(item);
-                    }}
+  const renderShelfRow = (shelf: HomeShelf) => {
+    let rowRef: HTMLDivElement | undefined;
+    const titleLower = shelf.title.toLowerCase();
+    const isMatrix =
+      titleLower.includes("quick picks") ||
+      titleLower.includes("song mixes") ||
+      titleLower === "trending" ||
+      titleLower.includes("trending songs");
+    const isWideVideo =
+      titleLower.includes("video") || titleLower.includes("listen together");
+
+    if (isMatrix) {
+      return (
+        <section class="shelf-section">
+          <div class="shelf-header">
+            <h3>{shelf.title}</h3>
+          </div>
+          <div class="songs-matrix-grid">
+            <For each={shelf.items.slice(0, 16)}>
+              {(item) => {
+                const isCurrent = () => currentTrack()?.videoId === item.videoId;
+                return (
+                  <div
+                    classList={{ "matrix-song-row": true, active: isCurrent() }}
+                    onClick={() => void playTrack(item)}
                   >
-                    <PlusIcon size={13} />
-                  </button>
-                  <div class="card-play-overlay">
-                    <PlayIcon size={16} />
+                    <TrackArt
+                      class="row-thumb"
+                      url={item.thumbnailUrl}
+                      videoId={item.videoId}
+                      title={item.title}
+                      size={120}
+                    />
+                    <div class="row-text">
+                      <div class="row-title">{item.title}</div>
+                      <div class="row-sub">{item.artist}</div>
+                    </div>
+                    <button
+                      type="button"
+                      class="matrix-more-btn"
+                      title="Add to Queue"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        addToQueue(item);
+                      }}
+                    >
+                      ···
+                    </button>
                   </div>
+                );
+              }}
+            </For>
+          </div>
+        </section>
+      );
+    }
+
+    return (
+      <section class="shelf-section">
+        <div class="shelf-header">
+          <h3>{shelf.title}</h3>
+          <button
+            type="button"
+            class="shelf-scroll-btn"
+            title="Scroll Right"
+            onClick={() => rowRef?.scrollBy({ left: 420, behavior: "smooth" })}
+          >
+            <ChevronRightIcon size={15} />
+          </button>
+        </div>
+        <div class="shelf-row" ref={rowRef}>
+          <For each={shelf.items}>
+            {(item) => {
+              const isCurrent = () =>
+                Boolean(item.videoId) && currentTrack()?.videoId === item.videoId;
+              return (
+                <div
+                  classList={{
+                    "track-card": true,
+                    wide: isWideVideo,
+                    playing: isCurrent(),
+                  }}
+                  onClick={() => void playTrack(item)}
+                >
+                  <div classList={{ "track-card-art-wrap": true, wide: isWideVideo }}>
+                    <TrackArt
+                      url={item.thumbnailUrl}
+                      videoId={item.videoId}
+                      title={item.title}
+                      size={isWideVideo ? 480 : 360}
+                    />
+                    <button
+                      type="button"
+                      class="card-queue-btn"
+                      title="Add to Queue"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        addToQueue(item);
+                      }}
+                    >
+                      <PlusIcon size={13} />
+                    </button>
+                    <div class="card-play-overlay">
+                      <PlayIcon size={16} />
+                    </div>
+                  </div>
+                  <div class="track-card-title">{item.title}</div>
+                  <div class="track-card-sub">{item.subtitle || item.artist}</div>
                 </div>
-                <div class="track-card-title">{item.title}</div>
-                <div class="track-card-sub">{item.artist}</div>
-              </div>
-            );
-          }}
-        </For>
-      </div>
-    </section>
-  );
+              );
+            }}
+          </For>
+        </div>
+      </section>
+    );
+  };
 
   const isOverlayHomePanel = () =>
     sidePanelOpen() && (page() === "home" || page() === "explore" || page() === "radio");
@@ -1235,39 +1336,289 @@ export function App() {
               "home-with-glass-panel": isOverlayHomePanel(),
             }}
           >
-            {/* HOME VIEW */}
+            {/* HOME VIEW (BitChord Original Editorial Layout) */}
             <Show when={page() === "home"}>
-              <div class="home-hero">
-                <div>
-                  <h2>{greetingText()}</h2>
-                  <p>
-                    Apple Music-inspired Visual Astra shell powered by native Rust audio &amp; YouTube Music InnerTube.
-                  </p>
-                </div>
-                <button type="button" class="pill-btn" onClick={() => void loadHome()}>
-                  <RefreshIcon size={14} /> {homeLoading() ? "Refreshing..." : "Refresh"}
-                </button>
-              </div>
+              {(() => {
+                const personalizedRecent = () => {
+                  if (ytSignedIn()) {
+                    const acct = accountFrequentTracks();
+                    if (acct.length > 0) return acct.slice(0, 16);
+                  } else {
+                    const songList = Object.values(listenStats().songs)
+                      .sort((a, b) => b.plays - a.plays || b.secs - a.secs)
+                      .map((s) => ({
+                        videoId: s.videoId,
+                        title: s.title,
+                        artist: s.artist,
+                        duration: null,
+                        thumbnailUrl: s.thumbnailUrl,
+                      }));
+                    const merged = [...historyTracks()];
+                    for (const s of songList) {
+                      if (!merged.some((m) => m.videoId === s.videoId)) merged.push(s);
+                    }
+                    if (merged.length > 0) return merged.slice(0, 16);
+                  }
+                  return homeShelves().flatMap((s) => s.items).slice(0, 16);
+                };
 
-              <Show when={homeLoading() && homeShelves().length === 0}>
-                <div class="astra-card">
-                  <div class="spinner" />
-                  <p class="secondary" style={{ "text-align": "center", margin: 0 }}>
-                    Loading YouTube Music shelves...
-                  </p>
-                </div>
-              </Show>
+                const topArtistName = () => {
+                  if (ytSignedIn()) {
+                    return (
+                      accountFrequentTracks()[0]?.artist ||
+                      homeShelves()[0]?.items[0]?.artist ||
+                      "My"
+                    );
+                  }
+                  const artists = Object.entries(listenStats().artists);
+                  if (artists.length > 0) {
+                    artists.sort((a, b) => b[1].plays - a[1].plays || b[1].secs - a[1].secs);
+                    return artists[0][0];
+                  }
+                  return historyTracks()[0]?.artist || "My";
+                };
 
-              <Show when={homeShelves().length > 0}>
-                <For each={homeShelves()}>{renderShelfRow}</For>
-              </Show>
+                const featuredPick = () =>
+                  homeShelves()[0]?.items[0] ?? personalizedRecent()[0] ?? STARTER_PICKS[0];
 
-              <Show when={!homeLoading() && homeShelves().length === 0}>
-                {renderShelfRow({
-                  title: "Quick Picks",
-                  items: STARTER_PICKS,
-                })}
-              </Show>
+                const startStation = async (seedQuery: string) => {
+                  try {
+                    const hits = await ytSearchSongs(seedQuery);
+                    if (hits.length > 0) {
+                      setQueue(hits.slice(1));
+                      await playTrack(hits[0], { keepQueue: true });
+                    }
+                  } catch (e) {
+                    setStatusError(String(e));
+                  }
+                };
+
+                const openHomeMood = async (label: string, query: string) => {
+                  navigate("search");
+                  setSearchQuery(query);
+                  setActiveCategoryTitle(label);
+                  setSearchLoading(true);
+                  try {
+                    setSearchResults(await ytSearchSongs(query));
+                  } finally {
+                    setSearchLoading(false);
+                  }
+                };
+
+                return (
+                  <div class="home-page">
+                    <div class="home-hero clean">
+                      <h2>Home</h2>
+                      <button type="button" class="pill-btn" onClick={() => void loadHome()}>
+                        <RefreshIcon size={14} /> {homeLoading() ? "Refreshing..." : "Refresh"}
+                      </button>
+                    </div>
+
+                    {/* Top Picks for You (4 Tall Editorial Cards) */}
+                    <section class="shelf-section">
+                      <div class="shelf-header">
+                        <h3>Top Picks for You</h3>
+                      </div>
+                      <div class="top-picks-grid">
+                        {/* Card 1: Featured / New */}
+                        <div
+                          class="top-pick-card art-pick"
+                          onClick={() => void playTrack(featuredPick())}
+                        >
+                          <div class="top-pick-art">
+                            <TrackArt
+                              url={featuredPick().thumbnailUrl}
+                              videoId={featuredPick().videoId}
+                              title={featuredPick().title}
+                              size={544}
+                              loading="eager"
+                            />
+                          </div>
+                          <div class="top-pick-scrim" />
+                          <div class="top-pick-content">
+                            <span class="top-pick-kicker">
+                              {ytSignedIn() ? "For You" : "Featured Pick"}
+                            </span>
+                            <div class="top-pick-title">{featuredPick().title}</div>
+                            <div class="top-pick-sub">
+                              {featuredPick().subtitle || featuredPick().artist}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Card 2: Discovery Station */}
+                        <div
+                          class="top-pick-card discovery-pick"
+                          onClick={() => void startStation(`${topArtistName()} indie alternative`)}
+                        >
+                          <BitChordLogoIcon size={20} class="top-pick-wave" />
+                          <div class="top-pick-content">
+                            <span class="top-pick-kicker">Made for You</span>
+                            <div class="top-pick-title">Discovery Station</div>
+                            <div class="top-pick-sub">New tracks tuned to your plays</div>
+                          </div>
+                        </div>
+
+                        {/* Card 3: Personalized Artist/Personal Station */}
+                        <div
+                          class="top-pick-card personal-pick"
+                          onClick={() => void startStation(topArtistName())}
+                        >
+                          <BitChordLogoIcon size={20} class="top-pick-wave" />
+                          <div class="top-pick-content">
+                            <span class="top-pick-kicker">Made for You</span>
+                            <div class="top-pick-title">{topArtistName()}&apos;s Station</div>
+                            <div class="top-pick-sub">Continuous personalized mix</div>
+                          </div>
+                        </div>
+
+                        {/* Card 4: Mood for You - Feel Good */}
+                        <div
+                          class="top-pick-card mood-gold-pick"
+                          onClick={() => void openHomeMood("Feel Good", "feel good upbeat hits")}
+                        >
+                          <BitChordLogoIcon size={20} class="top-pick-wave" />
+                          <div class="top-pick-center-art">
+                            <MoodSparkleIcon size={118} />
+                          </div>
+                          <div class="top-pick-content">
+                            <span class="top-pick-kicker">Mood for You</span>
+                            <div class="top-pick-title">Feel Good</div>
+                            <div class="top-pick-sub">Bright, upbeat songs to lift the day.</div>
+                          </div>
+                        </div>
+                      </div>
+                    </section>
+
+                    {/* Recents (4x4 Compact Song Matrix matching Guest localStorage or Signed-In Account) */}
+                    <Show when={personalizedRecent().length > 0}>
+                      <section class="shelf-section">
+                        <div class="shelf-header">
+                          <h3>Recents</h3>
+                        </div>
+                        <div class="songs-matrix-grid">
+                          <For each={personalizedRecent()}>
+                            {(item) => {
+                              const isCurrent = () => currentTrack()?.videoId === item.videoId;
+                              return (
+                                <div
+                                  classList={{ "matrix-song-row": true, active: isCurrent() }}
+                                  onClick={() => void playTrack(item)}
+                                >
+                                  <TrackArt
+                                    class="row-thumb"
+                                    url={item.thumbnailUrl}
+                                    videoId={item.videoId}
+                                    title={item.title}
+                                    size={120}
+                                  />
+                                  <div class="row-text">
+                                    <div class="row-title">{item.title}</div>
+                                    <div class="row-sub">{item.artist}</div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    class="matrix-more-btn"
+                                    title="Add to Queue"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      addToQueue(item);
+                                    }}
+                                  >
+                                    ···
+                                  </button>
+                                </div>
+                              );
+                            }}
+                          </For>
+                        </div>
+                      </section>
+                    </Show>
+
+                    {/* Find Your Mood (5 Big Vibrant Geometric Mood Cards) */}
+                    <section class="shelf-section">
+                      <div class="shelf-header">
+                        <h3>Find Your Mood</h3>
+                        <button
+                          type="button"
+                          class="text-link-btn"
+                          onClick={() => navigate("search")}
+                        >
+                          Show all
+                        </button>
+                      </div>
+                      <div class="find-mood-grid">
+                        <div
+                          class="mood-square-card mood-energy"
+                          onClick={() => void openHomeMood("Energy", "energy workout hits")}
+                        >
+                          <BitChordLogoIcon size={18} class="mood-wave" />
+                          <div class="mood-center-svg">
+                            <MoodEnergyIcon size={94} />
+                          </div>
+                          <span class="mood-square-title">Energy</span>
+                        </div>
+
+                        <div
+                          class="mood-square-card mood-relax"
+                          onClick={() => void openHomeMood("Relax", "relaxing chill acoustic")}
+                        >
+                          <BitChordLogoIcon size={18} class="mood-wave" />
+                          <div class="mood-center-svg">
+                            <MoodRelaxIcon size={94} />
+                          </div>
+                          <span class="mood-square-title">Relax</span>
+                        </div>
+
+                        <div
+                          class="mood-square-card mood-blue"
+                          onClick={() => void openHomeMood("Feeling Blue", "melancholic sad indie")}
+                        >
+                          <BitChordLogoIcon size={18} class="mood-wave" />
+                          <div class="mood-center-svg">
+                            <MoodBlueIcon size={94} />
+                          </div>
+                          <span class="mood-square-title">Feeling Blue</span>
+                        </div>
+
+                        <div
+                          class="mood-square-card mood-feelgood"
+                          onClick={() => void openHomeMood("Feel Good", "feel good upbeat hits")}
+                        >
+                          <BitChordLogoIcon size={18} class="mood-wave" />
+                          <div class="mood-center-svg">
+                            <MoodSparkleIcon size={94} />
+                          </div>
+                          <span class="mood-square-title">Feel Good</span>
+                        </div>
+
+                        <div
+                          class="mood-square-card mood-focus"
+                          onClick={() => void openHomeMood("Focus", "focus instrumental lofi")}
+                        >
+                          <BitChordLogoIcon size={18} class="mood-wave" />
+                          <div class="mood-center-svg">
+                            <MoodFocusIcon size={94} />
+                          </div>
+                          <span class="mood-square-title">Focus</span>
+                        </div>
+                      </div>
+                    </section>
+
+                    {/* Live InnerTube Personalized Home Shelves (Listen again, Song mixes, Music videos, Trending, Mixed for you, etc.) */}
+                    <Show when={homeLoading() && homeShelves().length === 0}>
+                      <div class="astra-card">
+                        <div class="spinner" />
+                        <p class="secondary" style={{ "text-align": "center", margin: 0 }}>
+                          Loading YouTube Music shelves...
+                        </p>
+                      </div>
+                    </Show>
+
+                    <For each={homeShelves()}>{renderShelfRow}</For>
+                  </div>
+                );
+              })()}
             </Show>
 
             {/* NEW / EXPLORE VIEW */}

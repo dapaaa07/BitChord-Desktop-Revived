@@ -102,6 +102,12 @@ pub struct SearchTrackResult {
     pub artist: String,
     pub duration: Option<String>,
     pub thumbnail_url: Option<String>,
+    #[serde(default)]
+    pub subtitle: Option<String>,
+    #[serde(default)]
+    pub browse_id: Option<String>,
+    #[serde(default)]
+    pub playlist_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1049,6 +1055,9 @@ fn parse_music_list_item(renderer: &Value) -> Option<SearchTrackResult> {
         artist,
         duration,
         thumbnail_url,
+        subtitle: None,
+        browse_id: None,
+        playlist_id: None,
     })
 }
 
@@ -1101,7 +1110,16 @@ fn parse_carousel_shelf(carousel: &Value) -> Option<HomeShelf> {
                     .and_then(parse_music_list_item)
             });
         if let Some(t) = track {
-            if !items.iter().any(|existing: &SearchTrackResult| existing.video_id == t.video_id) {
+            let dup = items.iter().any(|existing: &SearchTrackResult| {
+                if !t.video_id.is_empty() && !existing.video_id.is_empty() {
+                    existing.video_id == t.video_id
+                } else if t.browse_id.is_some() && existing.browse_id == t.browse_id {
+                    true
+                } else {
+                    existing.title == t.title && existing.artist == t.artist
+                }
+            });
+            if !dup {
                 items.push(t);
             }
         }
@@ -1128,7 +1146,16 @@ fn parse_music_shelf(shelf: &Value) -> Option<HomeShelf> {
                     .and_then(parse_music_two_row_item)
             });
         if let Some(t) = track {
-            if !items.iter().any(|existing: &SearchTrackResult| existing.video_id == t.video_id) {
+            let dup = items.iter().any(|existing: &SearchTrackResult| {
+                if !t.video_id.is_empty() && !existing.video_id.is_empty() {
+                    existing.video_id == t.video_id
+                } else if t.browse_id.is_some() && existing.browse_id == t.browse_id {
+                    true
+                } else {
+                    existing.title == t.title && existing.artist == t.artist
+                }
+            });
+            if !dup {
                 items.push(t);
             }
         }
@@ -1144,8 +1171,33 @@ fn parse_music_two_row_item(renderer: &Value) -> Option<SearchTrackResult> {
                 "/thumbnailOverlay/musicItemThumbnailOverlayRenderer/content/musicPlayButtonRenderer/playNavigationEndpoint/watchEndpoint/videoId",
             )
         })
-        .and_then(|v| v.as_str())?
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
         .to_string();
+
+    let browse_id = renderer
+        .pointer("/navigationEndpoint/browseEndpoint/browseId")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+
+    let playlist_id = renderer
+        .pointer("/navigationEndpoint/watchEndpoint/playlistId")
+        .or_else(|| {
+            renderer.pointer(
+                "/thumbnailOverlay/musicItemThumbnailOverlayRenderer/content/musicPlayButtonRenderer/playNavigationEndpoint/watchPlaylistEndpoint/playlistId",
+            )
+        })
+        .or_else(|| {
+            renderer.pointer(
+                "/thumbnailOverlay/musicItemThumbnailOverlayRenderer/content/musicPlayButtonRenderer/playNavigationEndpoint/watchEndpoint/playlistId",
+            )
+        })
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+
+    if video_id.is_empty() && browse_id.is_none() && playlist_id.is_none() {
+        return None;
+    }
 
     let title = renderer
         .pointer("/title/runs/0/text")
@@ -1153,30 +1205,43 @@ fn parse_music_two_row_item(renderer: &Value) -> Option<SearchTrackResult> {
         .unwrap_or("Unknown Title")
         .to_string();
 
-    let subtitle_parts: Vec<&str> = renderer
+    let full_subtitle: Vec<&str> = renderer
         .pointer("/subtitle/runs")
         .and_then(|v| v.as_array())
         .map(|runs| {
             runs.iter()
                 .filter_map(|r| r.get("text").and_then(|t| t.as_str()))
                 .map(str::trim)
-                .filter(|s| {
-                    !s.is_empty()
-                        && *s != "•"
-                        && *s != "·"
-                        && !matches!(
-                            s.to_ascii_lowercase().as_str(),
-                            "song" | "video" | "single" | "ep" | "album"
-                        )
-                })
+                .filter(|s| !s.is_empty())
                 .collect()
         })
         .unwrap_or_default();
 
-    let artist = if subtitle_parts.is_empty() {
-        "YouTube Music".to_string()
+    let subtitle_joined = if full_subtitle.is_empty() {
+        None
     } else {
-        subtitle_parts[0].to_string()
+        Some(full_subtitle.join(" "))
+    };
+
+    let artist_parts: Vec<&str> = full_subtitle
+        .iter()
+        .copied()
+        .filter(|s| {
+            *s != "•"
+                && *s != "·"
+                && !matches!(
+                    s.to_ascii_lowercase().as_str(),
+                    "song" | "video" | "single" | "ep" | "album" | "mix" | "playlist"
+                )
+        })
+        .collect();
+
+    let artist = if artist_parts.is_empty() {
+        subtitle_joined
+            .clone()
+            .unwrap_or_else(|| "YouTube Music".to_string())
+    } else {
+        artist_parts[0].to_string()
     };
 
     let thumbnail_url = extract_last_thumbnail_url(
@@ -1195,6 +1260,9 @@ fn parse_music_two_row_item(renderer: &Value) -> Option<SearchTrackResult> {
         artist,
         duration: None,
         thumbnail_url,
+        subtitle: subtitle_joined,
+        browse_id,
+        playlist_id,
     })
 }
 
@@ -1346,6 +1414,9 @@ fn parse_playlist_panel_item(renderer: &Value) -> Option<SearchTrackResult> {
         artist,
         duration,
         thumbnail_url,
+        subtitle: None,
+        browse_id: None,
+        playlist_id: None,
     })
 }
 
