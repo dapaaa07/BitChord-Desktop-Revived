@@ -939,13 +939,9 @@ fn parse_music_list_item(renderer: &Value) -> Option<SearchTrackResult> {
         artist = "Unknown Artist".to_string();
     }
 
-    let thumbnail_url = renderer
-        .pointer("/thumbnail/musicThumbnailRenderer/thumbnail/thumbnails")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| arr.last())
-        .and_then(|t| t.get("url"))
-        .and_then(|u| u.as_str())
-        .map(|s| s.to_string());
+    let thumbnail_url = extract_last_thumbnail_url(
+        renderer.pointer("/thumbnail/musicThumbnailRenderer/thumbnail/thumbnails"),
+    );
 
     Some(SearchTrackResult {
         video_id,
@@ -1083,13 +1079,15 @@ fn parse_music_two_row_item(renderer: &Value) -> Option<SearchTrackResult> {
         subtitle_parts[0].to_string()
     };
 
-    let thumbnail_url = renderer
-        .pointer("/thumbnailRenderer/musicThumbnailRenderer/thumbnail/thumbnails")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| arr.last())
-        .and_then(|t| t.get("url"))
-        .and_then(|u| u.as_str())
-        .map(|s| s.to_string());
+    let thumbnail_url = extract_last_thumbnail_url(
+        renderer
+            .pointer("/thumbnailRenderer/musicThumbnailRenderer/thumbnail/thumbnails")
+            .or_else(|| {
+                renderer.pointer(
+                    "/thumbnailRenderer/croppedSquareThumbnailRenderer/thumbnail/thumbnails",
+                )
+            }),
+    );
 
     Some(SearchTrackResult {
         video_id,
@@ -1098,6 +1096,23 @@ fn parse_music_two_row_item(renderer: &Value) -> Option<SearchTrackResult> {
         duration: None,
         thumbnail_url,
     })
+}
+
+fn extract_last_thumbnail_url(thumbnails: Option<&Value>) -> Option<String> {
+    let url = thumbnails?
+        .as_array()?
+        .last()?
+        .get("url")?
+        .as_str()?
+        .trim();
+    if url.is_empty() {
+        return None;
+    }
+    if url.starts_with("//") {
+        Some(format!("https:{url}"))
+    } else {
+        Some(url.to_string())
+    }
 }
 
 fn collect_playlist_panel_items(val: &Value, out: &mut Vec<SearchTrackResult>) {
@@ -1148,13 +1163,7 @@ fn parse_playlist_panel_item(renderer: &Value) -> Option<SearchTrackResult> {
         .and_then(|v| v.as_str())
         .map(|s| s.to_string());
 
-    let thumbnail_url = renderer
-        .pointer("/thumbnail/thumbnails")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| arr.last())
-        .and_then(|t| t.get("url"))
-        .and_then(|u| u.as_str())
-        .map(|s| s.to_string());
+    let thumbnail_url = extract_last_thumbnail_url(renderer.pointer("/thumbnail/thumbnails"));
 
     Some(SearchTrackResult {
         video_id,

@@ -23,7 +23,8 @@ import {
 } from "./components/Icons";
 import { LyricsView } from "./components/LyricsView";
 import { QuickSearchModal, ShortcutsModal } from "./components/Modals";
-import { formatMs, highResArtwork } from "./lib/artwork";
+import { TrackArt } from "./components/TrackArt";
+import { formatMs } from "./lib/artwork";
 import {
   type AudioDeviceInfo,
   type AudioOutputMode,
@@ -689,10 +690,11 @@ export function App() {
                 onClick={() => void playTrack(item)}
               >
                 <div class="track-card-art-wrap">
-                  <img
-                    src={highResArtwork(item.thumbnailUrl, 360) ?? ""}
-                    alt={item.title}
-                    loading="lazy"
+                  <TrackArt
+                    url={item.thumbnailUrl}
+                    videoId={item.videoId}
+                    title={item.title}
+                    size={360}
                   />
                   <button
                     type="button"
@@ -1006,10 +1008,12 @@ export function App() {
                       }}
                       onClick={() => void playTrack(track)}
                     >
-                      <img
+                      <TrackArt
                         class="row-thumb"
-                        src={highResArtwork(track.thumbnailUrl, 120) ?? ""}
-                        alt=""
+                        url={track.thumbnailUrl}
+                        videoId={track.videoId}
+                        title={track.title}
+                        size={120}
                       />
                       <div class="row-text">
                         <div class="row-title">{track.title}</div>
@@ -1069,10 +1073,12 @@ export function App() {
                           }}
                           onClick={() => void playTrack(track)}
                         >
-                          <img
+                          <TrackArt
                             class="row-thumb"
-                            src={highResArtwork(track.thumbnailUrl, 120) ?? ""}
-                            alt=""
+                            url={track.thumbnailUrl}
+                            videoId={track.videoId}
+                            title={track.title}
+                            size={120}
                           />
                           <div class="row-text">
                             <div class="row-title">{track.title}</div>
@@ -1445,17 +1451,17 @@ export function App() {
                 <div class="sidepanel-tabs">
                   <button
                     type="button"
-                    classList={{ active: sidePanelTab() === "queue" }}
-                    onClick={() => setSidePanelTab("queue")}
-                  >
-                    <QueueIcon size={14} /> Up Next
-                  </button>
-                  <button
-                    type="button"
                     classList={{ active: sidePanelTab() === "lyrics" }}
                     onClick={() => setSidePanelTab("lyrics")}
                   >
                     <LyricsIcon size={14} /> Lyrics
+                  </button>
+                  <button
+                    type="button"
+                    classList={{ active: sidePanelTab() === "queue" }}
+                    onClick={() => setSidePanelTab("queue")}
+                  >
+                    <QueueIcon size={14} /> Up Next
                   </button>
                 </div>
               </div>
@@ -1465,10 +1471,12 @@ export function App() {
                   <Show when={currentTrack()}>
                     <div class="queue-section-label">Now Playing</div>
                     <div class="track-row active">
-                      <img
+                      <TrackArt
                         class="row-thumb"
-                        src={highResArtwork(currentTrack()!.thumbnailUrl, 120) ?? ""}
-                        alt=""
+                        url={currentTrack()!.thumbnailUrl}
+                        videoId={currentTrack()!.videoId}
+                        title={currentTrack()!.title}
+                        size={120}
                       />
                       <div class="row-text">
                         <div class="row-title">{currentTrack()!.title}</div>
@@ -1499,10 +1507,12 @@ export function App() {
                               void playTrack(item, { keepQueue: rest.length > 0 });
                             }}
                           >
-                            <img
+                            <TrackArt
                               class="row-thumb"
-                              src={highResArtwork(item.thumbnailUrl, 120) ?? ""}
-                              alt=""
+                              url={item.thumbnailUrl}
+                              videoId={item.videoId}
+                              title={item.title}
+                              size={120}
                             />
                             <div class="row-text">
                               <div class="row-title">{item.title}</div>
@@ -1540,12 +1550,13 @@ export function App() {
                 onClick={() => setFullscreenOpen(true)}
                 title="Open Fullscreen Now Playing (F)"
               >
-                <Show when={currentTrack()?.thumbnailUrl} fallback={<span>BC</span>}>
-                  <img
-                    src={highResArtwork(currentTrack()!.thumbnailUrl, 160) ?? ""}
-                    alt=""
-                  />
-                </Show>
+                <TrackArt
+                  url={currentTrack()?.thumbnailUrl}
+                  videoId={currentTrack()?.videoId}
+                  title={currentTrack()?.title ?? "BitChord"}
+                  size={160}
+                  loading="eager"
+                />
               </button>
               <div class="dock-meta">
                 <div class="dock-title">

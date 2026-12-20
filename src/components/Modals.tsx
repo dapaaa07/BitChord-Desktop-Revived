@@ -1,7 +1,7 @@
 import { For, Show, createEffect } from "solid-js";
-import { highResArtwork } from "../lib/artwork";
 import type { SearchTrackResult } from "../lib/tauri";
 import { PlayIcon, PlusIcon, SearchIcon } from "./Icons";
+import { TrackArt } from "./TrackArt";
 
 interface QuickSearchModalProps {
   open: boolean;
@@ -69,10 +69,12 @@ export function QuickSearchModal(props: QuickSearchModalProps) {
                     props.onClose();
                   }}
                 >
-                  <img
+                  <TrackArt
                     class="row-thumb"
-                    src={highResArtwork(track.thumbnailUrl, 120) ?? ""}
-                    alt=""
+                    url={track.thumbnailUrl}
+                    videoId={track.videoId}
+                    title={track.title}
+                    size={120}
                   />
                   <div class="row-text">
                     <div class="row-title">{track.title}</div>

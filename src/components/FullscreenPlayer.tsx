@@ -10,6 +10,7 @@ import {
   VolumeIcon,
 } from "./Icons";
 import { LyricsView } from "./LyricsView";
+import { TrackArt } from "./TrackArt";
 
 export type FullscreenLayoutMode = "classic" | "centered" | "video";
 
@@ -64,8 +65,20 @@ export function FullscreenPlayer(props: FullscreenPlayerProps) {
           }}
         >
           <Show when={artwork()}>
-            <img class="mesh-art mesh-art-a" src={artwork()!} alt="" />
-            <img class="mesh-art mesh-art-b" src={artwork()!} alt="" />
+            <img
+              class="mesh-art mesh-art-a"
+              src={artwork()!}
+              alt=""
+              referrerPolicy="no-referrer"
+              onError={(e) => (e.currentTarget.style.display = "none")}
+            />
+            <img
+              class="mesh-art mesh-art-b"
+              src={artwork()!}
+              alt=""
+              referrerPolicy="no-referrer"
+              onError={(e) => (e.currentTarget.style.display = "none")}
+            />
           </Show>
           <div class="mesh-scrim" />
         </div>
@@ -124,16 +137,13 @@ export function FullscreenPlayer(props: FullscreenPlayerProps) {
           <div class="fullscreen-classic-grid">
             <div class="fullscreen-left-stage">
               <div class="fullscreen-art-frame">
-                <Show
-                  when={artwork()}
-                  fallback={
-                    <div class="fullscreen-art-fallback">
-                      <span>BC</span>
-                    </div>
-                  }
-                >
-                  <img src={artwork()!} alt={props.track?.title ?? "Album Art"} />
-                </Show>
+                <TrackArt
+                  url={props.track?.thumbnailUrl}
+                  videoId={props.track?.videoId}
+                  title={props.track?.title}
+                  size={720}
+                  loading="eager"
+                />
               </div>
 
               <div class="fullscreen-track-meta">
@@ -206,16 +216,13 @@ export function FullscreenPlayer(props: FullscreenPlayerProps) {
         <Show when={props.layout === "centered"}>
           <div class="fullscreen-centered-stage">
             <div class="fullscreen-art-frame large">
-              <Show
-                when={artwork()}
-                fallback={
-                  <div class="fullscreen-art-fallback">
-                    <span>BC</span>
-                  </div>
-                }
-              >
-                <img src={artwork()!} alt={props.track?.title ?? "Album Art"} />
-              </Show>
+              <TrackArt
+                url={props.track?.thumbnailUrl}
+                videoId={props.track?.videoId}
+                title={props.track?.title}
+                size={720}
+                loading="eager"
+              />
             </div>
 
             <div class="fullscreen-track-meta centered">
